@@ -4,10 +4,10 @@
 
 This document compares MEDS_EIC_AR with four autoregressive EHR foundation models. All five are decoder-only transformers trained to predict the next token of a patient timeline, and all can make zero-shot predictions by sampling future timelines and counting how often an outcome occurs.
 
-- **ETHOS / ETHOS-ARES** (2024, 2025): a 45M-parameter GPT-2-style model trained on MIMIC-IV and MIMIC-IV-ED. The closest competitor: same data, public code and the same zero-shot approach. Named by Matthew.
-- **Curiosity (CoMET)** (Epic, 2025 model and 2026 update): Qwen2-based models from 62M to 1B parameters (4.3B in the 2026 update), trained on 118M patients in Epic Cosmos. The largest-scale competitor; no public code. Named by Matthew.
-- **CEHR-GPT / CEHR-XGPT** (Columbia, 2024 and 2025): a ~130M-parameter GPT-2 trained on OMOP data. Its public code can read MEDS, so it is the easiest competitor to run on our data.
-- **Delphi-2M** (*Nature* 2025): a 2.2M-parameter modified GPT-2 trained on UK Biobank that predicts first diagnoses and the time to the next one. The most cited model, but it covers diagnoses only.
+- **ETHOS / ETHOS-ARES** (2024, 2025): a 45M-parameter GPT-2-style model trained on MIMIC-IV and MIMIC-IV-ED.
+- **Curiosity (CoMET)** (Epic, 2025 model and 2026 update): Qwen2-based models from 62M to 1B parameters (4.3B in the 2026 update), trained on 118M patients in Epic Cosmos.
+- **CEHR-GPT / CEHR-XGPT** (Columbia, 2024 and 2025): a ~130M-parameter GPT-2 trained on OMOP data.
+- **Delphi-2M** (*Nature* 2025): a 2.2M-parameter modified GPT-2 trained on UK Biobank that predicts first diagnoses and the time to the next one.
 
 The table groups the comparison into nine categories:
 
@@ -119,8 +119,7 @@ The table groups the comparison into nine categories:
 - **Models more of the record.** With the standard MIMIC-IV MEDS extraction, it keeps ICU charted vitals, infusions, fluid outputs, pharmacy orders and every lab code seen in at least 1,000 training patients, so these events can appear in generated timelines and be used as outcomes. ETHOS-ARES drops ICU charted events and labs outside the top 200, the published CEHR-XGPT model uses only conditions, drugs and procedures, and Delphi-2M predicts only first diagnoses and death.
 - **Compact tokens.** A lab result and its value are one fused token, against two in ETHOS-ARES and Curiosity, so the same context holds up to twice as many lab results.
 - **Finer time.** It adds a time token whenever the timestamp changes, including gaps under a minute. ETHOS-ARES gives no token to gaps under 5 minutes and Curiosity none to gaps under 1 minute; CEHR-XGPT uses day-level tokens between visits and within inpatient stays.
-- **Unbiased sampling.** Temperature 1 with no top-k or top-p. A test checks that sampled tokens match the model's distribution on the Hugging Face path (on the SGLang path only the settings are tested). The ETHOS-ARES paper reports top-p 0.9, which truncates the distribution and can bias risk estimates, although its released code samples the full distribution.
-- **Efficient inference.** KV cache in both engines; SGLang with CUDA graphs and continuous batching; the N rollouts of each prediction run in the same predict pass; and wall-clock generation time logged on every run. ETHOS-ARES recomputes the full sequence for every new token, and the SCOPE/REACH authors estimated that its stock inference code would need over 1,500 A100 GPU-hours for their evaluation (extrapolated from a one-hour run). Only ETHOS 2024 reports a speed (about 15 s per 1,000 generated tokens); the other papers report none.
+- **Efficient inference.** KV cache in both engines; SGLang with CUDA graphs and continuous batching; the N rollouts of each prediction run in the same predict pass; and wall-clock generation time logged on every run. ETHOS-ARES recomputes the full sequence for every new token, and the SCOPE/REACH authors estimated that its stock inference code would need over 1,500 A100 GPU-hours for their evaluation (extrapolated from a one-hour run).
 
 **Abbreviations**
 
