@@ -1,11 +1,25 @@
 # MEDS_EIC_AR vs. autoregressive EHR foundation models
 
-## Summary
+## Introduction
 
-- **Models:** ETHOS-ARES and Curiosity (named by Matthew); CEHR-GPT (public code, reads MEDS, zero-shot by simulation); Delphi-2M (most cited, but diagnoses only).
-- **Where MEDS_EIC_AR probably loses today:** no sex or age tokens; only 128 tokens of history at prediction time by default; rollouts that end before the horizon count as negatives. All three are defaults we can change.
-- **Where MEDS_EIC_AR already leads:** runs on any MEDS dataset unmodified; fused code+value tokens; unbiased sampling; KV cache and SGLang. No other paper reports inference speed, and a reproduction of ETHOS-ARES needed over 1,500 GPU-hours.
-- **Open questions:** which MIMIC-IV MEDS extraction version to use; whether to include the Pollet & McDermott evaluation.
+This document compares MEDS_EIC_AR with four autoregressive EHR foundation models. All five are decoder-only transformers trained to predict the next token of a patient timeline, and all can make zero-shot predictions by sampling future timelines and counting how often an outcome occurs.
+
+- **ETHOS / ETHOS-ARES** (2024, 2025): a 45M-parameter GPT-2-style model trained on MIMIC-IV and MIMIC-IV-ED. The closest competitor: same data, public code and the same zero-shot approach. Named by Matthew.
+- **Curiosity (CoMET)** (Epic, 2025 model and 2026 update): Qwen2-based models from 62M to 1B parameters (4.3B in the 2026 update), trained on 118M patients in Epic Cosmos. The largest-scale competitor; no public code. Named by Matthew.
+- **CEHR-GPT / CEHR-XGPT** (Columbia, 2024 and 2025): a ~130M-parameter GPT-2 trained on OMOP data. Its public code can read MEDS, so it is the easiest competitor to run on our data.
+- **Delphi-2M** (*Nature* 2025): a 2.2M-parameter modified GPT-2 trained on UK Biobank that predicts first diagnoses and the time to the next one. The most cited model, but it covers diagnoses only.
+
+The table groups the comparison into nine categories:
+
+- **1. Models, code and availability:** papers, code, weights, data format, pretraining data, and whether the model runs on any MEDS dataset.
+- **2. Data selection and vocabulary:** which events each model keeps or drops, how codes are mapped, and which outcomes it therefore cannot predict.
+- **3. Token representation:** how one clinical event becomes tokens, including numeric values, value bins and code hierarchies.
+- **4. Time encoding:** how gaps between events are represented.
+- **5. Demographics, age, death and end of record:** what the model knows about the patient, and how a record starts and ends.
+- **6. Architecture:** backbone, attention, position signal, size and context length.
+- **7. Training:** objective, how sequences are built, optimizer, batch size, tokens and compute.
+- **8. Zero-shot inference and efficiency:** inference engine, caching, prompt length, rollouts, sampling, stopping and how a risk is computed.
+- **9. Evaluation reported in the papers:** datasets, tasks and metrics.
 
 ## Comparison table
 
@@ -90,6 +104,26 @@
 | Zero-shot tasks                                   | As EveryQuery's baseline: 38 MIMIC-IV and 27 NWICU classification tasks at 24 h after ICU admission, 100 outpatient tasks at the academic center, time-to-event tasks at 16 horizons (1–365 days), and 1,000 randomly sampled prompts per dataset                                                                      | ETHOS 2024: inpatient and ICU mortality, ICU length of stay, readmission (incl. ICU readmission), first-day SOFA organ-failure score, DRG classification. ETHOS-ARES: hospital mortality, ICU admission, prolonged stay (>10 days), a composite; ED: hospitalization at triage, critical outcome within 12 h, ED return within 72 h | 78 tasks: single-encounter generation, disease outcomes, acute-on-chronic events, incident disease, differential diagnosis, utilization (encounter counts, length of stay, 30-day readmission), lab values. 2026 update adds mortality and pediatric tasks                                                                                                        | 3 tasks: 30-day heart-failure readmission, CABG within a year of coronary artery disease, lifetime heart failure after type 2 diabetes                                                                                       | Next-event rates for more than 1,000 diseases; 20-year disease burden                                                                                                                                                  |
 | Metrics                                           | AUROC (classification) and Harrell's C (time-to-event), in EveryQuery                                                                                                                                                                                                                                                  | AUROC and AUPRC with 95% CIs, sensitivity, specificity, calibration curves, Brier score. ETHOS 2024 also: mean absolute error for ICU length of stay and SOFA, top-1/top-2 accuracy for DRG                                                                                                                                         | AUROC, AUPRC, mean absolute error for regression tasks (e.g. length of stay, lab values), calibration                                                                                                                                                                                                                                                             | AUROC, AUPRC                                                                                                                                                                                                                 | Age- and sex-stratified AUC, calibration, incidence cross-entropy, share of diagnoses correctly predicted in sampled trajectories                                                                                      |
 
+## Where MEDS_EIC_AR loses and where it leads
+
+### Where it probably loses today
+
+- **No sex or age.** Sex is a static code in MEDS, and MEDS_EIC_AR drops static codes at load. There is no age token, so age is visible only if the birth event falls inside the window. All four competitors give the model sex, and ETHOS-ARES re-inserts age and demographics at the start of every window. Fix: prepend static codes (meds-torch-data supports this) and add an age token.
+- **Short history at prediction time.** The default context is 512 tokens and the prompt is 128 tokens, against 2,048 for ETHOS-ARES, 4,096 for CEHR-XGPT and 8,192 for Curiosity (16,384 in the 2026 update). Because MEDS_EIC_AR keeps dense ICU charted events, 128 tokens can cover only a short part of an ICU stay. Fix: raise the context and the prompt length.
+- **Rollouts that end early count as negatives.** In the default scoring, a rollout that ends before the horizon counts as "no event", which pushes risks down. ETHOS-ARES stops on the outcome or a competing event, CEHR-XGPT resamples short rollouts, and Curiosity retries them, then censors or discards them. Fix: use the label-per-rollout scoring, which leaves undecidable rollouts unlabeled, or resample.
+- **A harder prediction problem.** MEDS_EIC_AR keeps every code seen in at least 1,000 patients, including ICU charted events, with up to 10 fused value tokens per code and no code hierarchy. Each code-and-bin token therefore gets fewer training examples than ETHOS-ARES's shared `Q1`–`Q10` value tokens or its split ICD and ATC codes, which may hurt rare codes. Its loss is also not directly comparable with models that drop more data.
+- **Text results ignored.** A "positive" and a "negative" result give the same token. The Curiosity 2026 update models these values.
+- **Nothing reported yet.** No released weights, calibration or scaling results. ETHOS-ARES, Curiosity and Delphi-2M report calibration, and Curiosity and Delphi-2M report scaling.
+
+### Where it already leads
+
+- **Runs on any MEDS dataset unmodified.** No dataset-specific maps or code. Published runs cover MIMIC-IV, NWICU and a private academic medical center (EveryQuery). The ETHOS extraction and tokenizer are written for MIMIC-IV tables, CEHR-GPT needs a per-dataset visit class, and Curiosity and Delphi-2M are tied to their own data.
+- **Models more of the record.** It keeps ICU charted vitals, infusions, fluid outputs, pharmacy orders and every lab seen in at least 1,000 patients, so these outcomes can be predicted. ETHOS-ARES drops ICU charted events and labs outside the top 200, CEHR-XGPT drops measurements and death, and Delphi-2M models first diagnoses only.
+- **Compact tokens.** A lab result and its value are one fused token, against two in ETHOS-ARES and Curiosity, so the same context holds up to twice as many lab results.
+- **Finer time.** It adds a time token for any gap, even under a minute. The smallest gap with a token is 5 minutes in ETHOS-ARES, 1 minute in Curiosity and 1 day in CEHR-XGPT.
+- **Unbiased sampling.** Temperature 1 with no top-k or top-p, covered by a test. The ETHOS paper used top-p 0.9 and the CEHR-XGPT code defaults to top-k 100; both truncate the distribution and bias risk estimates.
+- **Efficient inference.** KV cache in both engines, SGLang with CUDA graphs and continuous batching, the N rollouts of a prediction interleaved in one pass, and speed logged on every run. ETHOS recomputes the full sequence for every new token, and the SCOPE/REACH authors estimated over 1,500 A100 GPU-hours for ETHOS-ARES inference. Only ETHOS 2024 reports a speed (about 15 s per 1,000 generated tokens); the other papers report none.
+
 ## Replicating each model in MEDS_EIC_AR
 
 - **ETHOS-ARES:** add a demographics and age prefix, 2,048 context, its 19 time bins with a 5-minute floor, separate value tokens, ICD/ATC splitting, top-200 labs, and drop ICU charted events. Expect an easier task (smaller vocabulary) but no scoring of dropped data.
@@ -97,12 +131,29 @@
 - **CEHR-GPT:** rebuild visits, day-level time tokens, drop labs, remove positional embeddings, add its time-to-event heads. Running its own code through its MEDS path is simpler. Expect it to be weaker on short-horizon ICU tasks.
 - **Delphi-2M:** age as position, a time-to-event head and a first-diagnosis filter; only meaningful for diagnosis incidence.
 
-**Abbreviations:** ATC, Anatomical Therapeutic Chemical classification; AUPRC, area under the precision–recall curve; AUROC, area under the ROC curve; BMI, body mass index; CABG, coronary artery bypass grafting; CI, confidence interval; CPT, Current Procedural Terminology; CUIMC-NYP, Columbia University Irving Medical Center–NewYork-Presbyterian; DRG, diagnosis-related group; ED, emergency department; eMAR, electronic medication administration record; GELU, Gaussian error linear unit; HCPCS, Healthcare Common Procedure Coding System; ICD-9/ICD-10 (-CM, -PCS), International Classification of Diseases (Clinical Modification, Procedure Coding System); ICU, intensive care unit; LOINC, Logical Observation Identifiers Names and Codes; MEDS, Medical Event Data Standard; NDC, National Drug Code; NWICU, Northwestern ICU dataset; OMOP, Observational Medical Outcomes Partnership common data model; RMSNorm, root-mean-square normalization; RoPE, rotary position embeddings; SOFA, Sequential Organ Failure Assessment; SwiGLU, Swish-gated linear unit.
+**Abbreviations**
 
-**Sources** (checked against full text and code, 2 December 2026, column by column): ETHOS [arXiv 2407.21124](https://arxiv.org/abs/2407.21124),
-ETHOS-ARES [arXiv 2502.06124](https://arxiv.org/abs/2502.06124) and its code; Curiosity
-[arXiv 2508.12104](https://arxiv.org/abs/2508.12104) and [arXiv 2611.15710](https://arxiv.org/abs/2611.15710); CEHR-GPT
-[arXiv 2402.04400](https://arxiv.org/abs/2402.04400), CEHR-XGPT [arXiv 2509.03643](https://arxiv.org/abs/2509.03643) and
-its code; Delphi-2M [Nature 2025](https://doi.org/10.1038/s41586-025-09529-3) and its code; MEDS_EIC_AR at commit
-`556e9a9`; MIMIC_IV_MEDS at its current main branch; EveryQuery [arXiv 2603.07900](https://arxiv.org/abs/2603.07900)
-for published MEDS_EIC_AR training runs.
+- ATC, Anatomical Therapeutic Chemical classification
+- CABG, coronary artery bypass grafting
+- CPT, Current Procedural Terminology
+- CUIMC-NYP, Columbia University Irving Medical Center–NewYork-Presbyterian
+- DRG, diagnosis-related group
+- GELU, Gaussian error linear unit
+- HCPCS, Healthcare Common Procedure Coding System
+- KV cache, key–value cache
+- NDC, National Drug Code
+- NWICU, Northwestern ICU dataset
+- RMSNorm, root-mean-square normalization
+- RoPE, rotary position embeddings
+- SOFA, Sequential Organ Failure Assessment
+- SwiGLU, Swish-gated linear unit
+
+**Sources**
+
+- ETHOS [arXiv 2407.21124](https://arxiv.org/abs/2407.21124)
+- ETHOS-ARES [arXiv 2502.06124](https://arxiv.org/abs/2502.06124) and its code
+- Curiosity [arXiv 2508.12104](https://arxiv.org/abs/2508.12104) and [arXiv 2611.15710](https://arxiv.org/abs/2611.15710)
+- CEHR-GPT [arXiv 2402.04400](https://arxiv.org/abs/2402.04400)
+- CEHR-XGPT [arXiv 2509.03643](https://arxiv.org/abs/2509.03643) and its code
+- Delphi-2M [Nature 2025](https://doi.org/10.1038/s41586-025-09529-3) and its code
+- EveryQuery [arXiv 2603.07900](https://arxiv.org/abs/2603.07900) for published MEDS_EIC_AR training runs
