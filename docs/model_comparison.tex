@@ -27,8 +27,6 @@
 
 \begin{document}
 {\LARGE\bfseries MEDS\_EIC\_AR vs. autoregressive EHR foundation models\par}
-\vspace{4pt}
-{\small Working draft, 2 December 2026. Owner: Pietro Belligoli. Prepared for Matthew McDermott, following our meeting of 5 November 2026: list the AR models MEDS\_EIC\_AR should show parity with, link their code, and state the architectural, tokenization and filtering differences and how MEDS\_EIC\_AR would change to reproduce each one.\par}
 \vspace{6pt}
 
 {\scriptsize
@@ -81,7 +79,7 @@
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Events explicitly excluded} & Static (untimed) codes, such as sex in MIMIC-IV MEDS, dropped at data loading; codes seen in fewer than 1,000 patients & Not extracted: ICU charted events, ICU procedure events, infusions, fluid outputs, pharmacy orders. Filtered out: weight, height, eGFR, non-numeric labs, labs outside the top 200 & Notes, images, free-text results, allergies, medication administrations (0226 also vitals) & Measurements, observations, concepts without a standard mapping (\texttt{concept\_id} 0) & Labs, medications, procedures, repeat diagnoses \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Rare-code rule} & Timed codes seen in fewer than 1,000 distinct patients are deleted with all their events (counted before value binning). Birth, death, admission, discharge and registration codes are exempt. The count uses all patients, not only the training split & No frequency cutoff except the lab top-200; at test time, codes outside the training vocabulary are dropped & Top-K per type, fixed in advance. 0826: event-count thresholds & Not stated & Not applicable \\
+\textbf{Rare-code rule} & Timed codes seen in fewer than 1,000 distinct patients are deleted with all their events (counted before value binning, on the training split only). Birth, death, admission, discharge and registration codes are exempt & No frequency cutoff except the lab top-200; at test time, codes outside the training vocabulary are dropped & Top-K per type, fixed in advance. 0826: event-count thresholds & Not stated & Not applicable \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Outcomes it cannot predict (data not modeled)} & Codes seen in fewer than 1,000 patients; the text of non-numeric results; sex (static) & ICU charted vitals and measurements, infusions, fluid outputs, non-numeric labs, labs outside the top 200, weight and height & 0226: vitals, death, allergies, medication administrations, labs outside the top 1,000, procedures outside the top 1,500. 0826 still lacks medication administrations & Lab and vital values, observations, death & Everything except first diagnoses and death: no labs, medications, procedures or repeat diagnoses \\
 \addlinespace[2pt]
@@ -90,9 +88,9 @@
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Numeric values encoding} & \textbf{Joint}: value bin fused into the code token, e.g. \texttt{HR//value\_[102.6,105.1)} & \textbf{Factorized}: code token, then a shared value token \texttt{Q1}–\texttt{Q10} & Factorized: test token, then a shared quantile token. 0826: vitals use a single fused token & No numeric values & BMI, smoking and alcohol as 3-level categorical tokens \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Number of value bins} & Up to 10 per code (deciles; ties merge bins) & 10 & 10. 0826: 30 & — & 3 per lifestyle factor \\
+\textbf{Number of value bins} & Up to 10 per code (deciles); when quantiles tie, some bins stay empty, so a code can have fewer value tokens & 10 & 10. 0826: 30 & Not applicable (no numeric values) & 3 per lifestyle factor \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{How bins are fitted} & Per-code deciles, computed over the whole dataset & Per-code deciles from the training split & Equal-frequency bins per lab and unit. 0826: a shared z-score grid with 0.1\% tail buckets, to resolve critical values & — & — \\
+\textbf{How bins are fitted} & Per-code deciles fitted on the training split & Per-code deciles from the training split & Equal-frequency bins per lab and unit. 0826: a shared z-score grid with 0.1\% tail buckets, to resolve critical values & Not applicable (no numeric values) & Not stated (3 levels per lifestyle factor) \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Code hierarchy split} & None & ICD-10-CM into 3 tokens; ICD-10-PCS one token per character (up to 7); ATC 3 tokens & ICD-10-CM 1–3 tokens; ATC 3 tokens & None (one concept, one token) & None (codes already rolled up to 3 characters) \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
@@ -103,7 +101,7 @@
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Number of time tokens} & 23: $<$1 min, 1–5 min, 5–10 min, 10–30 min, 30 min–1 h, 1–3 h, 3–6 h, 6–12 h, 12 h–1 d, 1–2 d, 2–4 d, 4–7 d, 7–14 d, 14–30 d, 30–60 d, 60–120 d, 120 d–1 y, 1–2 y, 2–5 y, 5–10 y, 10–20 y, 20–40 y, $>$40 y & 19: 5–15 min, 15–45 min, 45 min–1 h 15 min, 1 h 15 min–2 h, 2–3 h, 3–5 h, 5–8 h, 8–12 h, 12–18 h, 18 h–1 d, 1–2 d, 2–4 d, 4–7 d, 7–12 d, 12–20 d, 20–30 d, 30 d–2 mo, 2–6 mo, 6 mo (repeated) & 13, from "1–5 minutes" to "3–6 months", following ETHOS, plus a repeated 6-month token. The full list is not published & 1,080: \texttt{D1} \ldots{} \texttt{D1079} (one per day) and \texttt{LT} ($\geq$1,080 days). CEHR-GPT also has inpatient day tokens within a stay & None \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Smallest gap that gets a token} & \textbf{Any} (even under 1 minute) & 5 minutes & 1 minute & 1 day (same-day events share a visit block) & — \\
+\textbf{Smallest gap that gets a token} & \textbf{Any} (even under 1 minute) & 5 minutes & 1 minute & 1 day (same-day events share a visit block) & Not applicable (no time tokens) \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Gaps longer than the largest bin} & One token ($>$40 years bin) & Repeated 6-month tokens (gap $\div$ 6 months, rounded) & Repeated 6-month tokens (rounded) & One \texttt{LT} token & Predicted by the time-to-next-event head \\
 \addlinespace[2pt]
@@ -133,9 +131,9 @@
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Position signal} & RoPE over token index & Learned absolute positions & RoPE. 0826: extended to 16K with unscaled RoPE (YaRN broke encounter structure at 4B) & \textbf{None} (time comes from time tokens) & Sinusoidal encoding of continuous age (days), through a learned linear layer \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Depth / width / heads} & micro 4/256/4, small 8/512/8, medium 12/768/12, large 24/1024/16 & 6 / 768 / 12 & S 6/768/12, M 12/768/12, L 16/2048/32. 0826: not stated & 16 / 768 / 12 & 12 / 120 / 12 (one of the optimal configurations) \\
+\textbf{Depth / width / heads} & micro 4/256/4, small 8/512/8, medium 12/768/12, large 24/1024/16 & 6 / 768 / 12 & S 6/768/12, M 12/768/12, L 16/2048/32. 0826: not stated & 16 / 768 / 12 & 12 / 120 / 12 (the configuration used in the paper) \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Parameters} & $\sim$4M / 34M / 113M / 403M (excluding embeddings) & 45M & 62M / 119M / 1B. 0826: 4.3B & $\sim$130M & $\sim$2M \\
+\textbf{Parameters} & $\sim$4M / 34M / 113M / 403M (excluding embeddings) & 45M & 62M / 119M / 1B. 0826: 4.3B & $\sim$130M & 2.2M \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Feed-forward width} & 4 $\times$ width & 4 $\times$ width & 4 $\times$ width (3,072 for S/M, 8,192 for L) & GPT-2 default (4 $\times$ width) & 4 $\times$ width \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
@@ -163,23 +161,23 @@
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Reuses computation across tokens (KV cache)} & Yes, in both engines & \textbf{No}: recomputes the full sequence for every new token & Not reported & Yes (Hugging Face default) & No \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Inference speed reported} & Logged on every run: seconds per batch and per epoch (\texttt{GenerationSpeedLogger}) & Not reported. The SCOPE/REACH authors had to add KV caching and a skip-size sliding window to make its inference practical & Not reported & Not reported & Not reported \\
+\textbf{Inference speed reported} & Logged by default on every generation run: seconds per batch and per epoch (\texttt{GenerationSpeedLogger}) & Not reported. The SCOPE/REACH authors had to add KV caching and a skip-size sliding window to make its inference practical & Not reported & Not reported & Not reported \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{How rollouts are batched} & The N rollouts of each prediction are interleaved in one predict pass & Each prompt is repeated N times in one batch & Not reported & Batch generation script & Batches of people \\
+\textbf{How rollouts are batched} & The N rollouts of each prediction are interleaved in one predict pass & Each prompt is repeated N times in one batch & Not reported & N sequences per prompt through Hugging Face \texttt{num\_return\_sequences} & Batches of people \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{History given as prompt} & \textbf{128 tokens} by default (25\% of the 512 context); configurable & Up to the 2,048-token context (sliding window) & Up to 8,192 tokens (0826: 16,384), left-truncated & History up to the prediction time, within the context & The person's history up to the current age \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Rollouts per prediction} & 20 by default & \textbf{100} & 20–80 depending on task; gains plateau near 64. 0826: 20–60 & 50 & Many sampled futures (up to 20 years) \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Sampling} & \textbf{Unbiased}: temperature 1, no top-k or top-p (covered by a test) & Paper: top-p 0.9, which biases risk estimates. Code: temperature sampling & Temperature 1 & Not stated & Token drawn from the softmax; time as the minimum of per-disease exponential draws; no repeats \\
+\textbf{Sampling} & \textbf{Unbiased}: temperature 1, no top-k or top-p (covered by a test) & Paper: top-p 0.9, which biases risk estimates. Code: temperature sampling & Temperature 1 & Paper: not stated. Code defaults for zero-shot: temperature 1.0, top-p 1.0, \textbf{top-k 100}, which truncates sampling and biases risk estimates & Token drawn from the softmax; time as the minimum of per-disease exponential draws; no repeats \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Maximum generated tokens} & 384 by default; more with rolling generation & Until the stop rule & 2,000 (0826: up to 3,000) & Task-specific (e.g. 128 for readmission, 1,024 for CABG) & Until death or maximum age \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Stopping rule} & \texttt{TIMELINE//END} or token budget & Target token, or a task time limit & Encounter end, or the prediction horizon & Outcome, or end of the prediction window & Death, or maximum age \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{How a risk is computed from the rollouts} & Each rollout is scanned for the task's outcome codes (defined as predicates in \texttt{MEDS\_trajectory\_evaluation}); risk = share of the N rollouts where the outcome appears within the horizon after the prediction time, computed for every horizon at once. Rollouts that end or run out of tokens before the horizon count as "no event" & Each rollout runs until the task's target token (e.g. death, ICU admission) or the task time limit; risk = M/N, where M rollouts contain the target token, with a binomial 95\% CI & Binary outcomes: share of rollouts containing the outcome codes before the horizon. Length of stay: median time to the encounter-end token across rollouts. Lab values: mean of values drawn uniformly within each generated quantile bucket. Encounter counts: mean number of generated encounters & Share of the 50 rollouts in which the outcome concept occurs within the prediction window; rollouts that end early are discarded and resampled & Disease risk over a period: share of sampled trajectories with that disease. Next-event rates can also be read directly from the model (rate = exp(logit)), which is what its AUC evaluations use \\
+\textbf{How a risk is computed from the rollouts} & Done by the companion package \texttt{MEDS\_trajectory\_evaluation} (MEDS\_EIC\_AR itself writes the rollouts). Each rollout is scanned for the task's outcome codes; risk = share of the N rollouts where the outcome appears within the horizon after the prediction time, computed for every horizon at once. Rollouts that end or run out of tokens before the horizon count as "no event" & Each rollout runs until the task's target token (e.g. death, ICU admission) or the task time limit; risk = M/N, where M rollouts contain the target token, with a binomial 95\% CI & Binary outcomes: share of rollouts containing the outcome codes before the horizon. Length of stay: median time to the encounter-end token across rollouts. Lab values: mean of values drawn uniformly within each generated quantile bucket. Encounter counts: mean number of generated encounters & Share of the 50 rollouts in which the outcome concept occurs within the prediction window; rollouts that end early are discarded and resampled & Disease risk over a period: share of sampled trajectories with that disease. Next-event rates can also be read directly from the model (rate = exp(logit)), which is what its AUC evaluations use \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Estimators beyond plain Monte Carlo} & Monte Carlo only today; SCOPE planned (from the meeting) & SCOPE and REACH (Solo et al. 2026) were developed and tested on a reproduced ETHOS-ARES pipeline & Monte Carlo only & Monte Carlo only & Next-event rates read directly from the model, no simulation needed \\
+\textbf{Estimators beyond plain Monte Carlo} & Monte Carlo only; SCOPE/REACH discussed in the repository (issue \#87) and planned & SCOPE and REACH (Solo et al. 2026) were developed and tested on a reproduced ETHOS-ARES pipeline & Monte Carlo only & Monte Carlo only & Next-event rates read directly from the model, no simulation needed \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Calibration reported} & Not yet & Yes (calibration curves) & Yes & Not reported & Yes (by age bracket) \\
 \addlinespace[2pt]
@@ -188,7 +186,7 @@
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Zero-shot tasks} & As EveryQuery's baseline: 38 MIMIC-IV and 27 NWICU tasks at 24 h after ICU admission, 100 outpatient tasks at the academic center & ETHOS 2024: inpatient and ICU mortality, ICU length of stay, readmission, first-day SOFA score. ETHOS-ARES: hospital mortality, ICU admission, prolonged stay, a composite; ED: hospitalization at triage, critical outcome within 12 h, ED return within 72 h & 78 tasks: single-encounter generation, disease outcomes, acute-on-chronic events, incident disease, differential diagnosis, utilization (encounter counts, length of stay, 30-day readmission), lab values. 0826 adds mortality and pediatric tasks & 3 tasks: 30-day heart-failure readmission, CABG within a year of coronary artery disease, lifetime heart failure after type 2 diabetes & Next-event rates for more than 1,000 diseases; 20-year disease burden \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Metrics} & AUROC (in EveryQuery) & AUROC and AUPRC with 95\% CIs, sensitivity, specificity, calibration curves, Brier score & AUROC, PR-AUC, mean absolute error (labs and counts), calibration & AUROC, AUPRC & Age- and sex-stratified AUC, calibration \\
+\textbf{Metrics} & AUROC (in EveryQuery) & AUROC and AUPRC with 95\% CIs, sensitivity, specificity, calibration curves, Brier score & AUROC, PR-AUC, mean absolute error for regression tasks (e.g. length of stay, lab values), calibration & AUROC, AUPRC & Age- and sex-stratified AUC, calibration \\
 \end{longtable}
 }
 
@@ -198,38 +196,6 @@ Curiosity values are for Curiosity-0226 (the CoMET paper); "0826" marks changes 
 are for ETHOS-ARES unless marked "ETHOS 2024"; CEHR values for CEHR-XGPT unless marked "CEHR-GPT". "MIMIC-IV MEDS"
 means the standard extraction (\href{https://github.com/mmcdermott/MIMIC_IV_MEDS}{MIMIC\_IV\_MEDS}), whose output changed
 during 2026 as noted. "Not stated" means neither the paper nor the code says.
-
-\section*{Replicating each model in MEDS\_EIC\_AR}
-
-For each model: why its results may differ from MEDS\_EIC\_AR, and what MEDS\_EIC\_AR would need to change to replicate it.
-
-\textbf{ETHOS / ETHOS-ARES}
-
-\begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
-\item \emph{Why results may differ:} Smaller vocabulary and dropped data types make next-token prediction easier; demographics and age in every window; longer context (2,048); but it cannot score outcomes on dropped data
-\item \emph{What to change:} Add demographics and an age prefix; context 2,048; 5-minute gap floor and ETHOS's 19 time bins; separate value tokens; ICD/ATC splitting (MIMIC maps); top-200 labs; drop ICU charted events, infusions and outputs
-\end{itemize}
-
-\textbf{Curiosity (CoMET)}
-
-\begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
-\item \emph{Why results may differ:} Much longer context (8,192) and far more data; demographics header; at MIMIC scale the data advantage disappears
-\item \emph{What to change:} Same as ETHOS, plus encounter start/end tokens, a start-year token, context 8,192 and patient packing. Fidelity is medium: the recipe can be reproduced, the data scale cannot
-\end{itemize}
-
-\textbf{CEHR-GPT / CEHR-XGPT}
-
-\begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
-\item \emph{Why results may differ:} Day-level time and no labs or vitals: likely weaker on short-horizon ICU tasks, competitive on long-horizon outpatient tasks
-\item \emph{What to change:} Rebuild visits (dataset-specific); day-level time tokens; drop measurements; remove positional embeddings; add the time-decomposition and time-to-event heads. Running the original code is simpler
-\end{itemize}
-
-\textbf{Delphi-2M}
-
-\begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
-\item \emph{Why results may differ:} Not comparable on general tasks; only on diagnosis incidence
-\item \emph{What to change:} Age as position, an exponential time-to-event head and a first-diagnosis filter
-\end{itemize}
 
 \textbf{Not included:} EveryQuery and RAVEN (both report beating AR simulation, the trap discussed with Matthew);
 supervised baselines (kept out, as agreed); encoder models such as BEHRT, Med-BERT, CLMBR and MOTOR (not generative).
