@@ -27,6 +27,20 @@
 
 \begin{document}
 {\LARGE\bfseries MEDS\_EIC\_AR vs. autoregressive EHR foundation models\par}
+\vspace{4pt}
+{\small
+
+\section*{Summary}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
+\item \textbf{Models:} ETHOS-ARES and Curiosity (named by Matthew); CEHR-GPT (public code, reads MEDS, zero-shot by simulation); Delphi-2M (most cited, but diagnoses only).
+\item \textbf{Where MEDS\_EIC\_AR probably loses today:} no sex or age tokens; only 128 tokens of history at prediction time by default; rollouts that end before the horizon count as negatives. All three are defaults we can change.
+\item \textbf{Where MEDS\_EIC\_AR already leads:} runs on any MEDS dataset unmodified; fused code+value tokens; unbiased sampling; KV cache and SGLang. No other paper reports inference speed, and a reproduction of ETHOS-ARES needed over 1,500 GPU-hours.
+\item \textbf{Open questions:} which MIMIC-IV MEDS extraction version to use; whether to include the Pollet \& McDermott evaluation.
+\end{itemize}
+
+
+\par}
 \vspace{6pt}
 
 {\scriptsize
@@ -191,6 +205,15 @@
 }
 
 {\small
+
+\section*{Replicating each model in MEDS\_EIC\_AR}
+
+\begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
+\item \textbf{ETHOS-ARES:} add a demographics and age prefix, 2,048 context, its 19 time bins with a 5-minute floor, separate value tokens, ICD/ATC splitting, top-200 labs, and drop ICU charted events. Expect an easier task (smaller vocabulary) but no scoring of dropped data.
+\item \textbf{Curiosity:} as ETHOS-ARES, plus encounter start/end tokens, a start-year token, 8,192 context and patient packing. Context is the main lever; its data scale cannot be matched.
+\item \textbf{CEHR-GPT:} rebuild visits, day-level time tokens, drop labs, remove positional embeddings, add its time-to-event heads. Running its own code through its MEDS path is simpler. Expect it to be weaker on short-horizon ICU tasks.
+\item \textbf{Delphi-2M:} age as position, a time-to-event head and a first-diagnosis filter; only meaningful for diagnosis incidence.
+\end{itemize}
 
 \textbf{Abbreviations:} ATC, Anatomical Therapeutic Chemical classification; AUPRC, area under the precision–recall curve; AUROC, area under the ROC curve; BMI, body mass index; CABG, coronary artery bypass grafting; CI, confidence interval; CPT, Current Procedural Terminology; CUIMC-NYP, Columbia University Irving Medical Center–NewYork-Presbyterian; DRG, diagnosis-related group; ED, emergency department; eMAR, electronic medication administration record; GELU, Gaussian error linear unit; HCPCS, Healthcare Common Procedure Coding System; ICD-9/ICD-10 (-CM, -PCS), International Classification of Diseases (Clinical Modification, Procedure Coding System); ICU, intensive care unit; LOINC, Logical Observation Identifiers Names and Codes; MEDS, Medical Event Data Standard; NDC, National Drug Code; NWICU, Northwestern ICU dataset; OMOP, Observational Medical Outcomes Partnership common data model; RMSNorm, root-mean-square normalization; RoPE, rotary position embeddings; SOFA, Sequential Organ Failure Assessment; SwiGLU, Swish-gated linear unit.
 
