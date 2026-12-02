@@ -108,28 +108,19 @@ The table groups the comparison into nine categories:
 
 ### Where it probably loses today
 
-- **No sex or age.** Sex is a static code in MEDS, and MEDS_EIC_AR drops static codes at load. There is no age token, so age is visible only if the birth event falls inside the window. All four competitors give the model sex, and ETHOS-ARES re-inserts age and demographics at the start of every window. Fix: prepend static codes (meds-torch-data supports this) and add an age token.
-- **Short history at prediction time.** The default context is 512 tokens and the prompt is 128 tokens, against 2,048 for ETHOS-ARES, 4,096 for CEHR-XGPT and 8,192 for Curiosity (16,384 in the 2026 update). Because MEDS_EIC_AR keeps dense ICU charted events, 128 tokens can cover only a short part of an ICU stay. Fix: raise the context and the prompt length.
+- **No sex or age.** Sex is a static code in MEDS, and MEDS_EIC_AR drops static codes at load. There is no age token, so age is visible only if the birth event falls inside the window. All four competitors give the model sex, and ETHOS-ARES re-inserts age and demographics at the start of every window.
+- **Short history at prediction time.** The default context is 512 tokens and the prompt is 128 tokens, against 2,048 for ETHOS-ARES, 4,096 for CEHR-XGPT and 8,192 for Curiosity (16,384 in the 2026 update). Because MEDS_EIC_AR keeps dense ICU charted events, 128 tokens can cover only a short part of an ICU stay.
 - **Rollouts that end early count as negatives.** In the default scoring, a rollout that ends before the horizon counts as "no event", which pushes risks down. ETHOS-ARES stops on the outcome or a competing event, CEHR-XGPT resamples short rollouts, and Curiosity retries them, then censors or discards them. Fix: use the label-per-rollout scoring, which leaves undecidable rollouts unlabeled, or resample.
 - **A harder prediction problem.** MEDS_EIC_AR keeps every code seen in at least 1,000 patients, including ICU charted events, with up to 10 fused value tokens per code and no code hierarchy. Each code-and-bin token therefore gets fewer training examples than ETHOS-ARES's shared `Q1`–`Q10` value tokens or its split ICD and ATC codes, which may hurt rare codes. Its loss is also not directly comparable with models that drop more data.
-- **Text results ignored.** A "positive" and a "negative" result give the same token. The Curiosity 2026 update models these values.
-- **Nothing reported yet.** No released weights, calibration or scaling results. ETHOS-ARES, Curiosity and Delphi-2M report calibration, and Curiosity and Delphi-2M report scaling.
 
 ### Where it already leads
 
-- **Runs on any MEDS dataset unmodified.** No dataset-specific maps or code. Published runs cover MIMIC-IV, NWICU and a private academic medical center (EveryQuery). The ETHOS extraction and tokenizer are written for MIMIC-IV tables, CEHR-GPT needs a per-dataset visit class, and Curiosity and Delphi-2M are tied to their own data.
+- **Runs on any MEDS dataset unmodified.** No dataset-specific maps or code. The ETHOS extraction and tokenizer are written for MIMIC-IV tables, CEHR-GPT needs a per-dataset visit class, and Curiosity and Delphi-2M are tied to their own data.
 - **Models more of the record.** It keeps ICU charted vitals, infusions, fluid outputs, pharmacy orders and every lab seen in at least 1,000 patients, so these outcomes can be predicted. ETHOS-ARES drops ICU charted events and labs outside the top 200, CEHR-XGPT drops measurements and death, and Delphi-2M models first diagnoses only.
 - **Compact tokens.** A lab result and its value are one fused token, against two in ETHOS-ARES and Curiosity, so the same context holds up to twice as many lab results.
 - **Finer time.** It adds a time token for any gap, even under a minute. The smallest gap with a token is 5 minutes in ETHOS-ARES, 1 minute in Curiosity and 1 day in CEHR-XGPT.
 - **Unbiased sampling.** Temperature 1 with no top-k or top-p, covered by a test. The ETHOS paper used top-p 0.9 and the CEHR-XGPT code defaults to top-k 100; both truncate the distribution and bias risk estimates.
 - **Efficient inference.** KV cache in both engines, SGLang with CUDA graphs and continuous batching, the N rollouts of a prediction interleaved in one pass, and speed logged on every run. ETHOS recomputes the full sequence for every new token, and the SCOPE/REACH authors estimated over 1,500 A100 GPU-hours for ETHOS-ARES inference. Only ETHOS 2024 reports a speed (about 15 s per 1,000 generated tokens); the other papers report none.
-
-## Replicating each model in MEDS_EIC_AR
-
-- **ETHOS-ARES:** add a demographics and age prefix, 2,048 context, its 19 time bins with a 5-minute floor, separate value tokens, ICD/ATC splitting, top-200 labs, and drop ICU charted events. Expect an easier task (smaller vocabulary) but no scoring of dropped data.
-- **Curiosity:** as ETHOS-ARES, plus encounter start/end tokens, a start-year token, 8,192 context and patient packing. Context is the main lever; its data scale cannot be matched.
-- **CEHR-GPT:** rebuild visits, day-level time tokens, drop labs, remove positional embeddings, add its time-to-event heads. Running its own code through its MEDS path is simpler. Expect it to be weaker on short-horizon ICU tasks.
-- **Delphi-2M:** age as position, a time-to-event head and a first-diagnosis filter; only meaningful for diagnosis incidence.
 
 **Abbreviations**
 
