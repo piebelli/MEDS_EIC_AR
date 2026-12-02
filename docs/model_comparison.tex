@@ -33,7 +33,7 @@
 
 \section*{Introduction}
 
-This document compares MEDS\_EIC\_AR with four autoregressive EHR foundation models. All five are decoder-only transformers trained to predict the next token of a patient timeline, and all can make zero-shot predictions by sampling future timelines (the other four estimate a risk by counting how often an outcome occurs; Delphi-2M's reported risks come from its predicted rates).
+This document compares MEDS\_EIC\_AR with four autoregressive EHR foundation models. All five are decoder-only transformers trained to predict the next token of a patient timeline, and all can make zero-shot predictions by sampling future timelines.
 
 \begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
 \item \textbf{ETHOS / ETHOS-ARES} (2024, 2025): a 45M-parameter (ETHOS-ARES) GPT-2-style model trained on MIMIC-IV (plus MIMIC-IV-ED in ETHOS-ARES).
@@ -123,7 +123,7 @@ The table groups the comparison into nine categories:
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{How bins are fitted} & Per-code deciles fitted on the training split & Per-code deciles from the training split; SOFA score in equal-width bins over 0–23; ED acuity uses its 1–5 level directly & Equal-frequency bins per lab and unit. 2026 update: a shared z-score grid with 0.1\% tail buckets, to resolve critical values & Not applicable (no numeric values) & Fixed thresholds: BMI $<$22, 22–28, $>$28; smoking never, occasional, current; alcohol daily, moderate, limited \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Codes split into hierarchical parts} & None & ICD-10-CM into up to 3 tokens; ICD-10-PCS one token per character (up to 7); ATC up to 3 tokens & ICD-10-CM 1–3 tokens; ATC 3 tokens & None (one concept, one token) & None (codes already rolled up to 3 characters) \\
+\textbf{Codes split into hierarchical parts} & None & ICD-10-CM into up to 3 tokens; ICD-10-PCS one token per character (up to 7); ATC up to 3 tokens & ICD-10-CM 1–3 tokens; ATC up to 3 tokens & None (one concept, one token) & None (codes already rolled up to 3 characters) \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Lab timestamp} & Whatever the MEDS extraction writes. The standard MIMIC-IV MEDS extraction before April 2026 put the result at specimen collection, before it was available. Since April 2026 it writes a collection event at collection time and the result at the reporting time & Result at specimen collection time (its own extraction uses \texttt{charttime}), i.e. before it was available & 2025 model: result at specimen collection time. 2026 update: a collection marker at collection, and the result at the reporting time & Day-level OMOP dates; labs not used in CEHR-XGPT & No labs \\
 \addlinespace[2pt]
@@ -132,7 +132,7 @@ The table groups the comparison into nine categories:
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Number of time tokens} & 23: $<$1 min, 1–5 min, 5–10 min, 10–30 min, 30 min–1 h, 1–3 h, 3–6 h, 6–12 h, 12 h–1 d, 1–2 d, 2–4 d, 4–7 d, 7–14 d, 14–30 d, 30–60 d, 60–120 d, 120 d–1 y, 1–2 y, 2–5 y, 5–10 y, 10–20 y, 20–40 y, $>$40 y & 19: 5–15 min, 15–45 min, 45 min–1 h 15 min, 1 h 15 min–2 h, 2–3 h, 3–5 h, 5–8 h, 8–12 h, 12–18 h, 18 h–1 d, 1–2 d, 2–4 d, 4–7 d, 7–12 d, 12–20 d, 20–30 d, 30 d–2 mo, 2–6 mo, 6 mo (repeated) & 13 in total (vocabulary table), ranging from "1–5 minutes" to "3–6 months"; gaps over 6 months use one or more "6 month" tokens. The exact list is not published & \texttt{D1} \ldots{} \texttt{D1079} (one per day) and \texttt{LT} (long-term, $\geq$1,080 days) in CEHR-XGPT; the code's vocabulary also has \texttt{D0}. CEHR-GPT also has inpatient day tokens within a stay; the current code's MEDS path also adds hour tokens for inpatient and ED visits (on by default there) & None \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
-\textbf{Smallest gap that gets a token} & \textbf{Any} (even under 1 minute) & 5 minutes & 1 minute & Every pair of consecutive visits gets a day token (\texttt{D0} for the same day in the code); events within one visit get none, apart from inpatient day tokens (and hour tokens in the current code) & Not applicable (no time tokens) \\
+\textbf{Smallest gap that gets a token} & \textbf{Any} (even under 1 minute) & 5 minutes & 1 minute & Every pair of consecutive visits gets a day token (\texttt{D0} for the same day in the code); events within one visit get none, apart from inpatient day tokens (and hour tokens in the current code's MEDS path) & Not applicable (no time tokens) \\
 \arrayrulecolor{rulegray}\midrule[0.3pt]\arrayrulecolor{black}
 \textbf{Gaps longer than the largest bin} & One token ($>$40 years bin) & Repeated 6-month tokens (gap $\div$ 6 months, rounded) & Repeated 6-month tokens (rounded) & One \texttt{LT} token & Predicted by the time-to-next-event head \\
 \addlinespace[2pt]
@@ -229,9 +229,8 @@ The table groups the comparison into nine categories:
 
 \begin{itemize}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
 \item \textbf{No sex or age.} Sex is usually a static code in MEDS (as in the standard MIMIC-IV MEDS extraction), and MEDS\_EIC\_AR drops static codes at load. There is no age token, so age is visible only if the birth event falls inside the window. All four competitors give the model sex, and ETHOS-ARES puts age and demographics at the start of every training window and prompt.
-\item \textbf{Short history at prediction time.} The default context is 512 tokens and the prompt is 128 tokens, against 2,048 for ETHOS-ARES, 4,096 for CEHR-XGPT and 8,192 for Curiosity (16,384 in the 2026 update). Because MEDS\_EIC\_AR keeps dense ICU charted events, 128 tokens may cover only a few hours of an ICU stay (not yet measured).
-\item \textbf{Rollouts that end early count as negatives.} MEDS\_EIC\_AR has no scoring of its own yet (its README marks evaluation as not yet implemented). In the temporal AUC of its companion package \texttt{MEDS\_trajectory\_evaluation}, a rollout that ends before the horizon counts as "no event", which pushes risks down. The package's per-rollout labeling has the same problem for fixed horizons: it leaves a rollout unlabeled only when the window ends at an event, such as the next discharge. ETHOS-ARES stops on the outcome, a competing event or a time limit; CEHR-XGPT regenerates incomplete rollouts once and drops the rest; Curiosity retries them, then censors or discards them. Fix: treat rollouts that end before the horizon as unlabeled, or resample them.
-\item \textbf{A harder prediction problem.} MEDS\_EIC\_AR keeps every code seen in at least 1,000 training patients, including ICU charted events, with no code hierarchy. Fusing the value bin into the code splits each code's examples across up to 10 tokens, whereas ETHOS-ARES shares its \texttt{Q1}–\texttt{Q10} value tokens across all codes and splits ICD and ATC codes into shared parts. Its per-token loss is also not comparable with models that use different vocabularies, tokenization or filtering.
+\item \textbf{Short history at prediction time.} The default context is 512 tokens and the prompt is 128 tokens, against 2,048 for ETHOS-ARES, 4,096 for CEHR-XGPT and 8,192 for Curiosity (16,384 in the 2026 update).
+\item \textbf{A harder prediction problem.} MEDS\_EIC\_AR keeps every code seen in at least 1,000 training patients, including ICU charted events, with no code hierarchy. Fusing the value bin into the code splits each code's examples across up to 10 tokens, whereas ETHOS-ARES shares its \texttt{Q1}–\texttt{Q10} value tokens across all codes and splits ICD and ATC codes into shared parts.
 \end{itemize}
 
 \subsection*{Where it already leads}
@@ -241,7 +240,7 @@ The table groups the comparison into nine categories:
 \item \textbf{Models more of the record.} With the standard MIMIC-IV MEDS extraction, it keeps ICU charted vitals, infusions, fluid outputs, pharmacy orders and labs, each code if seen in at least 1,000 training patients, so these events can appear in generated timelines and be used as outcomes. ETHOS-ARES drops ICU charted events and labs outside the top 200, the published CEHR-XGPT model uses only conditions, drugs and procedures, and Delphi-2M predicts only first diagnoses and death.
 \item \textbf{Compact tokens.} A lab result and its value are one fused token, against two in ETHOS-ARES and Curiosity, so the same context holds up to twice as many lab results.
 \item \textbf{Finer time.} It adds a time token whenever the timestamp changes, including gaps under a minute. ETHOS-ARES gives no token to gaps under 5 minutes and Curiosity none to gaps under 1 minute; CEHR-XGPT uses day-level tokens between visits (CEHR-GPT also within inpatient stays).
-\item \textbf{Efficient inference.} KV cache in both engines; SGLang with CUDA graphs and continuous batching; the N rollouts of each prediction run in the same predict pass; and wall-clock generation time logged on every run. ETHOS-ARES recomputes the full sequence for every new token, and the SCOPE/REACH authors estimated that its stock inference code would need over 1,500 A100 GPU-hours for their evaluation (extrapolated from a one-hour run).
+\item \textbf{Efficient inference.} KV cache in both engines; SGLang with CUDA graphs and continuous batching; the N rollouts of each prediction run in the same predict pass; and wall-clock generation time logged on every run. ETHOS-ARES recomputes the full sequence for every new token.
 \end{itemize}
 
 \textbf{Abbreviations}
