@@ -22,7 +22,7 @@ the timeline.
 | 3. Training | Same tokens, same seed, ETHOS's training loop | **Bit-identical weights** and losses (upstream context rule). The leak fix alone: val loss +0.00007. |
 | 4. Inference | 19 test admissions, `n_positions=256` (window slides) | Clone `Sampler` = upstream `spawn_inference_worker`, token for token on trajectories of up to 9,724 tokens, given the same draws and eval mode |
 | 4. Prompts | 275 admissions, prompt at the admission | 264/275 identical (context included). The 11 others: events sharing the admission timestamp (time cut vs token cut). |
-| 5. End-to-end | In-hospital mortality risk per admission, 32 trajectories | Running |
+| 5. End-to-end | In-hospital mortality risk, 19 admissions × 32 trajectories, same weights | Upstream eval vs clone: 0.061 vs 0.044 (p = 0.25). Upstream as shipped (dropout on): 0.069. No significant difference, but underpowered. |
 
 ## Every difference found
 
@@ -141,9 +141,39 @@ Experiment: a 2-layer model, 40 iterations, CPU float32, dropout 0.3, overrides 
 
 ## Layer 5: end-to-end risk
 
-Running at the time of writing. Per-admission in-hospital mortality risk on the 19 test admissions, 32
-trajectories each, from three pipelines with the same weights: upstream as shipped (dropout on), upstream in
-eval mode, and the clone. Results will be added here.
+In-hospital mortality risk per admission on the 19 test admissions: the fraction of 32 trajectories reaching
+`MEDS_DEATH` before `HOSPITAL_DISCHARGE`.
+
+- **Model:** the same weights for every pipeline (2 layers, 1,500 iterations, **dropout 0.1**),
+  `n_positions = 256`.
+- **Clone generation:** cut at the first discharge, for cost. The label depends only on the trajectory up to
+  discharge or death, so this does not change it.
+- **Upstream as shipped:** run with `th.no_grad()` added for speed. This does not change the result.
+
+| Pipeline | Deaths / trajectories | Mean risk |
+|---|---:|---:|
+| ETHOS-ARES as shipped (dropout on, `th.multinomial`) | 42 / 608 | 0.069 |
+| ETHOS-ARES, eval mode | 37 / 608 | 0.061 |
+| Clone (eval mode, Philox draws) | 27 / 608 | 0.044 |
+
+Stratified permutation tests (labels shuffled within each admission):
+
+| Comparison | Difference | p |
+|---|---:|---:|
+| Upstream, dropout vs eval | +0.008 | 0.64 |
+| Upstream eval vs clone | +0.016 | 0.25 |
+| Upstream as shipped vs clone | +0.025 | 0.08 |
+
+**Reading.** No difference is significant, but this layer is **underpowered**:
+
+- risks are around 5%;
+- there are 32 samples per admission;
+- this small model barely tells admissions apart (per-admission correlation between pipelines ≈ 0).
+
+The exact evidence is in layer 4: given the same draws, the clone's trajectories are identical to ETHOS's, so
+"eval vs clone" can differ only by Monte Carlo noise. The open question is the dropout effect (#5) on the
+real model, which has 6 layers and dropout 0.3, not this one. It cannot be measured at this scale. It needs
+either a decision (match or document), or a check on a trained model with more samples.
 
 ## Fixes (local branch on `main`, not committed)
 
