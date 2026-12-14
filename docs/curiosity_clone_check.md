@@ -30,17 +30,50 @@ The check found:
 - no bugs in what the code claims to do;
 - 2 small departures from the paper text that the report labels as "ported";
 - 1 adaptation whose size on MIMIC is large enough to matter for the ablations (downsampling);
-- 1 data-version effect (race header).
+- 1 data-version effect (race header);
+- the MEDS-DEV gate fails on CPU from memory, not logic: generation has no memory bound on CPU, and the batch
+  size is locked at pretraining. With a capped batch the full chain passes (see Gates).
 
 ## Gates
 
 | Gate | Command | Result |
 |---|---|---|
 | Local | `uv run pytest -rs` | **66 passed, 4 skipped.** Skips by design: null world (zero-shot), the opt-in MEDS-DEV and real-data tiers, SGLang (needs CUDA). |
-| MEDS-DEV | `UV_PYTHON=3.12 uv run pytest -m meds_dev -rs` | Running at the time of writing (default Curiosity-S on CPU). |
+| MEDS-DEV | `UV_PYTHON=3.12 uv run pytest -m meds_dev -rs` | **1 failed on this CPU machine (15 GB RAM), out of memory.** Preprocessing and pretraining passed (3 min). `infer_trajectories` was killed (exit 137) right after starting generation. With a capped generation batch, the same chain passes (see below). |
 | MIMIC-IV demo | `uv run pytest -m real_data -rs` | Not run: needs Matthew's approval. |
 
 The MEDS-DEV test already passes `dataset_type=full`, so it does not have the ETHOS clone's wiring bug.
+
+**Why the MEDS-DEV gate fails here.** It is a resource limit, not a logic bug, but two design choices make it
+easy to hit:
+
+1. **No memory bound on CPU.** With `generation_batch_size = None` (the default), the clone batches as many
+   futures as fit in 70% of free GPU memory, and on CPU it batches *all* of them. The gate asks for 100 futures
+   × 10 prediction times = 1,000 futures in one batch.
+   - Each future preallocates an attention cache of context + new tokens = 16,384 positions. On CPU this is
+     fp32 (no bf16 autocast): 6 layers × 2 × 768 × 4 bytes ≈ 37 KB a token, ≈ 0.6 GB a future.
+   - CPU attention during prefill also materializes 512 × 16,384 scores per head (≈ 0.4 GB a future).
+   - Even 2 futures per batch peaked at 12 GB and was killed.
+   - The test's docstring says the defaults are meant to "run on the GPU when available".
+2. **The memory-only batch setting is locked at pretraining.** MEDS-DEV passes no `config_file`, so every step
+   uses the defaults. Running `infer_trajectories` with a config that differs only in `generation_batch_size`
+   fails with "Fitted algorithm/configuration mismatch". The config comment calls this setting "routine; speed
+   and memory only", and draws don't depend on it, yet changing it means re-preprocessing and re-pretraining.
+
+**Check with a capped batch:** the same commands on the same fixture, with `config_file` setting
+`generation_batch_size=1` and `n_samples=4`, everything else at the defaults (Curiosity-S, two-stage context,
+5 × 4,000 tokens, 365 days):
+
+- preprocess 2 s; pretrain 190 s; `infer_trajectories` 25 s; `predict_zero_shot_materialized` 3 s. All passed.
+- 10 well-formed predictions (probability plus label).
+
+So the pipeline is correct end to end, and the gate needs either a GPU or a CPU memory bound.
+
+**Suggested fix for Florent** (small):
+
+- on CPU, size batches from available RAM, as on CUDA;
+- exclude routine generation settings (`generation_batch_size`, the SGLang engine settings) from the
+  fitted-configuration check.
 
 ## What matches the papers
 
@@ -142,6 +175,8 @@ comparison is fair.
    decides how much ICU data Curiosity sees.)
 2. Events after death and padding rounding: follow the paper text, or record them as deviations?
 3. MIMIC-IV-MEDS version: same decision as for ETHOS. It also decides whether race is in the header.
+4. MEDS-DEV gate: run it on a GPU node, or ask Florent for a CPU memory bound and to drop routine generation
+   settings from the fitted-configuration check.
 
 ## Reproduce
 
@@ -154,3 +189,5 @@ comparison is fair.
 
 - Probe script (session scratchpad): `cur/probe.py <out> <meds>`. It reports vocabulary, `[UNK]` share,
   downsampling by family, rows after death, padding, header and lengths.
+- Capped MEDS-DEV chain: the four step commands from `algorithms/zero_shot_materialized/model.yaml` on the
+  gate's fixture, each with `config_file=<defaults + generation_batch_size=1, n_samples=4>`.
