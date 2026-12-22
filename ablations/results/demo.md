@@ -6,10 +6,11 @@ decide between designs.
 ## The three clones
 
 All 25 ready arms run from start to end: tokenize, train to their budget (1e11 FLOPs, a plumbing test), generate and
-score `mortality/in_icu/first_24h_gap_2h`. For the time, numeric
-and demographic arms, undoing the override gives back the unmodified model's tokens exactly, so each changes only its
-own choice. The unmodified models
-all start generation from the same 384 tokens of history.
+score `mortality/in_icu/first_24h_gap_2h`. For the time, numeric and demographic arms that change the tokens, undoing
+the override gives back the unmodified model's tokens exactly, so each changes only its own choice.
+
+History at the start of generation is 384 tokens for MEDS-EIC-AR and Curiosity. ETHOS always fills its window: 506
+tokens of history and 6 of demographics. This is not consistent yet, and ETHOS has no setting for it.
 
 ## How much history the same number of tokens covers
 

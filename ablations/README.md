@@ -34,8 +34,8 @@ There are two parts:
   is spent, so the plan turns it off.
 - **Tuning and seeds.** Three learning rates with seed 0, then the best one with two more seeds: 5 runs per arm and
   budget.
-- **Generation.** 20 trajectories, up to 4,096 tokens, 384 tokens of history. ETHOS always fills its window, so its
-  history is 512 minus its demographic tokens.
+- **Generation.** 20 trajectories, up to 4,096 tokens, 384 tokens of history. ETHOS has no setting for
+  this and always fills its window (506 tokens of history plus 6 of demographics).
 
 `protocol.yaml` marks what still has to be confirmed.
 
