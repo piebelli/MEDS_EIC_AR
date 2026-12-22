@@ -5,7 +5,9 @@
 Per arm and budget: the learning rate that did best at the first seed, averaged over its seeds. Differences are paired
 by patient with a bootstrap over patients (95%), so negative means the arm predicts the same events better. The set of
 rows: ``shared`` for most arms, ``late`` for downsampling, all rows for merged codes (where codes and values cannot be
-told apart). An arm that changes what is trained per FLOP (vocabulary size, context) is charged for it.
+told apart). A filtered vocabulary looks better than it is here, because it never has to
+consider the dropped codes; the base arm's ``*_among_filtered`` fields give the fair reference. An arm that changes
+what is trained per FLOP (vocabulary size, context) is charged for it.
 """
 
 from __future__ import annotations

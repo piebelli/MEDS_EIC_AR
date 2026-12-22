@@ -37,3 +37,51 @@ Bits per clinical event on the common ground, same model, seeds at one learning 
 | 1e13 | 472 | 2.91, 2.90 (rate 3e-3) |
 
 At 1e12 the seeds differ by more than any design choice could. This supports Florent's point that 1e12 is too small.
+
+## One choice at a time
+
+One small model (width 64, 4 layers, about 1e13 FLOPs, 4,096 tokens per step). The base has fused values,
+MEDS-EIC-AR's time bins, every code, no demographics, 512 tokens and one random window per patient. The table shows
+the change in bits per clinical event against the base (3.89 bits). Negative is better. In brackets, the 95% range
+over the 10 tuning patients. Two seeds each, learning rate 1e-2.
+
+| Choice | Change in bits per event |
+| --- | --- |
+| Demographics once, at the start of the record | -0.01 [-0.02, 0.00] |
+| Demographics and age in every window | +0.02 [0.00, +0.02] |
+| Context 1,024 | +0.28 [+0.25, +0.33] |
+| Context 2,048 | +0.65 [+0.60, +0.77] |
+| Codes split into parts (ICD) | 0.00 [-0.01, +0.02] |
+| Codes that occur together merged (BPE), on all events | +0.09 [+0.09, +0.10] |
+| ETHOS's filter, choosing among the same codes | +0.08 [-0.02, +0.13] |
+| Factorized values | -0.08 [-0.13, -0.02] |
+| ETHOS's time bins | +0.06 [+0.04, +0.09] |
+| Curiosity's time bins | -0.02 [-0.03, +0.01] |
+| *Optional:* windows from anywhere in the data (ETHOS) | -0.06 [-0.11, -0.02] |
+| *Optional:* packed windows in order (Curiosity) | +0.45 [+0.40, +0.53] |
+| *Optional:* packed windows, shuffled | -0.07 [-0.13, -0.02] |
+| *Optional:* Qwen2 instead of Llama | -0.03 [-0.06, -0.01] |
+| *Optional:* GPT-2 instead of Llama | +0.29 [+0.26, +0.31] |
+
+How to read it:
+
+- **Packed windows need shuffling.** Curiosity cuts the packed records into windows and trains on them in order, so one
+  step can hold neighbouring windows of one patient. Shuffling the same windows removes the whole loss (0.5 bits). The
+  effect should be smaller with 64 windows per step and shorter records, so it has to be checked at full scale.
+- **Longer context does not pay off at this budget.** It costs more per token, so there are fewer steps (362 and 247
+  instead of 472) and fewer windows per step. This can reverse at larger budgets.
+- **Dropping codes gives no clear gain.** Without the same-codes correction, the filtered model looks 0.29 bits
+  better, only because it never has to consider the dropped codes. With it, codes are predicted worse (+0.20) and
+  values better (-0.12).
+- **Factorized values are slightly better** at the same compute. They need more tokens, but the smaller vocabulary makes
+  each token cheaper.
+- **Coarser time bins say less about time**, so part of their gain is by construction. Counting events and time
+  together: base 3.02 bits per event, ETHOS's bins 3.01, Curiosity's 2.96 (all events).
+- **Demographics make almost no difference** to next-event prediction. A task such as mortality may differ.
+- 6-hour downsampling is not in the table: it changes which events are predicted, so bits are not comparable. It needs
+  a task score.
+
+Limits: 80 training patients, a budget far below the planned 1e14, two seeds, and bits per event instead of task
+performance. The learning rate was not tuned per choice. A lower rate (3e-3) was tried on the base and on GPT-2, both
+longer contexts and BPE; it was worse for all but BPE, where it changed almost nothing. These results show what to look
+at in the full-scale runs, not which design to choose.
