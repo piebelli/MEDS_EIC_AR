@@ -1,0 +1,51 @@
+# Settings every model and every arm shares, so that a difference between two runs is the ablated choice.
+# plan.py turns this file into one config file and one set of commands per run.
+
+model_shape: {layers: 4, head_dim: 64}
+
+# Training FLOPs -> hidden width. 2.5e14, 1e15 and 4e15 are the budgets and widths of the earlier
+# MEDS-EIC-AR / ETHOS comparison. 1e14 is the cheap first rung. TO CONFIRM with Matthew.
+budgets:
+  1.0e+14: 64
+  2.5e+14: 64
+  1.0e+15: 128
+optional_budgets:
+  4.0e+15: 192
+
+context: 512
+tokens_per_step: 32768        # 64 x 512; kept constant when the context length is ablated
+warmup_fraction: 0.1          # MEDS-EIC-AR hard-codes 10%, so the others follow
+final_lr_ratio: 0.01          # MEDS-EIC-AR decays to 0, the other two need a value above 0
+dropout: 0.0
+weight_decay: 0.1
+
+# Checkpoint rule: the final weights of the budget, for every model. No early stopping.
+checkpoint: final
+
+# Tuning and seeds, per arm and budget: one run per learning rate with seed 0, keep the rate with the lowest
+# tuning loss, then run the other seeds at that rate (5 training runs in total).
+learning_rates: [3.0e-4, 1.0e-3, 3.0e-3]
+seeds: [0, 1, 2]
+
+generation:
+  n_trajectories: 20          # the unmodified models use 20 / 32 / 100
+  max_new_tokens: 4096
+  # Tokens of real history = 3/4 of the context. MEDS-EIC-AR's default is 1/4 (128 of 512).
+  prompt_fraction: 0.75
+  temperature: 1.0
+
+# One MEDS-DEV task per family, as a first approximation, each scorable by all three unmodified clones. Check them with
+# `answerable.py` on the full data's tokenization. ETHOS's scoring accepts only tasks whose windows all follow from the
+# prediction time, which rules out every length_of_stay and icu_transfer task and in-ICU mortality after 24 h; the
+# other two models can also run the tasks under `without_ethos`. postoperative_complication needs procedure events,
+# which ETHOS's MIMIC-IV spec drops. TO CONFIRM with Matthew.
+tasks:
+  mortality: mortality/in_icu/first_24h_gap_2h
+  readmission: readmission/hospital/30d
+  abnormal_lab: abnormal_lab/blood_chemistry/elevated_creatinine/first_24h
+  new_diagnosis: new_diagnosis/after_discharge/essential_hypertension_1y
+  disease_progression: disease_progression/heart_failure_to_acute_kidney_failure_1y
+without_ethos:
+  mortality: mortality/in_icu/first_24h
+  length_of_stay: length_of_stay/icu/shorter_than_3d_after_24h
+  icu_transfer: icu_transfer/in_hospital/first_24h

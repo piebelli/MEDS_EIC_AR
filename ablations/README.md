@@ -1,0 +1,74 @@
+# Ablations of MEDS-EIC-AR, ETHOS and Curiosity
+
+Five choices, each changed one at a time in each model: demographics and age, context length, vocabulary, numeric
+values, time tokens. The order agreed with Florent: first the three unmodified clones at full scale, then these.
+
+There are two parts:
+
+1. **The three clones.** `plan.py` turns one shared protocol into configs and commands. The clones' files are never
+   edited: an arm is a config field, or a runtime override in `clone_driver.py`.
+2. **Common ground.** `common_run.py` is one small model and one tokenizer where every choice is a switch. A
+   difference between two arms is then only that choice, which the clones cannot guarantee. It also has the optional
+   ones: training windows, backbone, 6-hour downsampling, and merging codes that occur together (BPE).
+
+## Files
+
+| File | What it does |
+| --- | --- |
+| `protocol.yaml` | Budgets, model sizes, seeds, tuning, generation, tasks. The same for every model |
+| `arms.yaml` | The arms of each clone, including three that need new code first (`todo`) |
+| `clones.yaml` | Where each clone is checked out, and its commit |
+| `plan.py` | Writes the configs and the commands: `list`, `preprocess`, `train`, `evaluate` |
+| `run_commands.sh` | Runs a command file, N at a time, one log each |
+| `clone_driver.py` | Starts a clone with one override: time bins, demographics or numeric tokens |
+| `answerable.py` | Which MEDS-DEV tasks each model's vocabulary can answer |
+| `measure_tokens.py` | How much patient history N tokens cover in each model |
+| `common_tokens.py`, `common_run.py`, `summarize.py` | The common-ground tokenizer, training and paired comparison |
+
+## Protocol
+
+- **Same FLOPs, not same steps.** Steps follow from the budget, the model size and the vocabulary. One formula for all:
+  `6 (k L h^2 + V h + 2 L T h)` per token, as in meds-algorithm. Our earlier MEDS-EIC-AR and ETHOS comparison counted
+  attention at half of that, so its budgets are about 11% off from these at 512 tokens.
+- **Final weights.** No early stopping. MEDS-EIC-AR's own early stopping would keep a checkpoint from before the budget
+  is spent, so the plan turns it off.
+- **Tuning and seeds.** Three learning rates with seed 0, then the best one with two more seeds: 5 runs per arm and
+  budget.
+- **Generation.** 20 trajectories, up to 4,096 tokens, 384 tokens of history. ETHOS always fills its window, so its
+  history is 512 minus its demographic tokens.
+
+`protocol.yaml` marks what still has to be confirmed.
+
+## Run the clones
+
+`PY` is any Python with the packages in `requirements.txt`. Stop for approval before the selected full-data run.
+
+```bash
+$PY plan.py preprocess --out RUNS --meds MEDS_DIR --predicates PREDICATES.yaml
+./run_commands.sh RUNS/preprocess.sh 2
+```
+
+```bash
+$PY plan.py train --out RUNS
+./run_commands.sh RUNS/train.sh 1
+```
+
+```bash
+$PY plan.py evaluate --out RUNS --meds MEDS_DIR --labels LABELS --task TASK.yaml --predicates PREDICATES.yaml
+./run_commands.sh RUNS/evaluate.sh 1
+```
+
+`--smoke` uses a tiny CPU budget, `--arm` and `--budget` select runs, `--seed` and `--learning-rate` do the second
+half of the tuning. MEDS-EIC-AR's tokenization needs about 4 GB of memory per process on the demo.
+
+## Run the common ground
+
+```bash
+$PY common_run.py --meds MEDS_DIR --out results.jsonl --arm base --budget 1e13 --lr 1e-3 3e-3 1e-2 --seed 0 1 2 --sweep
+$PY summarize.py results.jsonl
+```
+
+The score is bits per clinical event on the tuning patients, on the rows every arm can express, split into the code
+and its value. Bits spent on time tokens are reported apart, because coarser bins are cheaper by construction.
+
+Results on the demo: [`results/demo.md`](results/demo.md).

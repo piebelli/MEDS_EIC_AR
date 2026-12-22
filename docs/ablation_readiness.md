@@ -1,40 +1,39 @@
 # Ablation readiness: what we have and what we still need
 
-Checked 2026-12-16. Scope: the five ablations in the shared design-choice doc (demographics and age, context
-length, vocabulary, numeric values, time tokens), run on MEDS-EIC-AR, ETHOS and Curiosity at small compute
-budgets (Matthew: "1e12 compute budget ... maybe 1e13").
+Updated 2026-12-22. Scope: the five ablations in the shared design-choice doc (demographics and age, context length,
+vocabulary, numeric values, time tokens), run on MEDS-EIC-AR, ETHOS and Curiosity. Budgets follow Florent's comment:
+start at 1e14 to 1e15 FLOPs, since 1e12 to 1e13 is too small.
 
 ## Summary
 
-We have all three models' code, the MIMIC-IV demo, MEDS-DEV and the template's rules. The ablation knobs
-exist for most choices. Five things are missing before real runs:
+We have the code of all three models on the algorithm template, the MIMIC-IV demo, and a plan that runs all three
+from one protocol: [`ablations/`](../ablations/README.md). 25 arms are ready and three need new code. scale-ladder is
+not needed. Before the full-scale runs, these are open:
 
-1. **MEDS-EIC-AR on the algorithm template.** A wrapper exists (`florian6973/meds-model-meds-eic-ar-zs`,
-   linked from the Curiosity README) but it is private: we have no access.
-2. **A FLOP-budget harness for all three models.** meds-algorithm already defines one (`ScalableNNConfig`,
-   `train_flops_budget`, `scaling/run.json`), and `mmcdermott/scale-ladder` plans the runs. Only Curiosity
-   implements it (0.1.8+, meds-algorithm 0.4.0a10). The ETHOS clone is on 0.4.0a7 without it. scale-ladder is
-   private: no access.
-3. **Budgets that fit the harness.** Curiosity's scaling base config uses 32 x 8,192 tokens per step and
-   1e15-1e17 FLOPs. At 1e12-1e13 FLOPs a small model gets less than one such step, so the ablation runs need a
-   much smaller batch, context and model.
-4. **The full-data task bundle.** The template evaluates every algorithm on one shared, frozen bundle built
-   upstream (ACES tasks, or random code-by-horizon tasks). We do not have it or know which tasks are in it.
-5. **Cluster access and a person to run it.** Full MIMIC-IV lives on the lab's cluster. Matthew said he would
-   connect us with people in his lab.
+1. **Which MIMIC-IV-MEDS version.** The ETHOS clone's MIMIC-IV spec works on 0.1.2 and fails on 0.4.0. The MEDS-DEV
+   tasks use 0.4.0 codes: on 0.1.2, diagnosis codes are `ICD//10//` where the tasks look for `ICD//10CM//`, so almost
+   no new-diagnosis task finds its events (1 of 108 on the demo, against 72 on 0.4.0).
+2. **Which tasks.** ETHOS's scoring accepts only tasks whose windows all follow from the prediction time. That rules
+   out every length-of-stay and ICU-transfer task and in-ICU mortality after 24 h. `protocol.yaml` has one task for
+   each of the five families all three can score.
+3. **Budgets and model sizes**, to confirm with Matthew: 1e14 and 2.5e14 (width 64), 1e15 (width 128), optionally
+   4e15 (width 192).
+4. **One FLOP formula.** meds-algorithm counts attention twice as high as our earlier comparison. The plan uses
+   meds-algorithm's for all three.
+5. **Final weights for MEDS-EIC-AR.** Its early stopping has to be off in a budget run. The plan does this.
+6. **Cluster access and a person to run it.** Full MIMIC-IV lives on the lab's cluster.
 
 ## Models
 
 | Model | Code | Version checked | On the template | FLOP-budget interface |
 | --- | --- | --- | --- | --- |
-| MEDS-EIC-AR | [mmcdermott/MEDS_EIC_AR](https://github.com/mmcdermott/MEDS_EIC_AR) (our fork: [piebelli/MEDS_EIC_AR](https://github.com/piebelli/MEDS_EIC_AR)) | upstream HEAD `556e9a9` | No. Template wrapper `florian6973/meds-model-meds-eic-ar-zs` is private. MEDS-DEV has an `eic_ar` entry (zs, ft, lp, sup) | Unknown (wrapper not visible) |
-| ETHOS clone | [McDermottHealthAI/meds-algorithm-ethos](https://github.com/McDermottHealthAI/meds-algorithm-ethos) | main `981cd1d`; PR #7 (`generic-hierarchy`, `c844cac`) open | Yes, meds-algorithm 0.4.0a7 | No |
+| MEDS-EIC-AR | [mmcdermott/MEDS_EIC_AR](https://github.com/mmcdermott/MEDS_EIC_AR) (our fork: [piebelli/MEDS_EIC_AR](https://github.com/piebelli/MEDS_EIC_AR)) | wrapper `b9bbdd4` | Yes: [florian6973/meds-algo-eic-ar-dual](https://github.com/florian6973/meds-algo-eic-ar-dual) | No, the plan sets the steps |
+| ETHOS clone | [McDermottHealthAI/meds-algorithm-ethos](https://github.com/McDermottHealthAI/meds-algorithm-ethos) | main `981cd1d`; PR #7 (`generic-hierarchy`, `c844cac`) open | Yes, meds-algorithm 0.4.0a7 | No, the plan sets the steps |
 | ETHOS upstream | [ipolharvard/ethos-ares](https://github.com/ipolharvard/ethos-ares/tree/2d54383997318eb52f3d47b5969a66fc166b71ff) | `2d54383` (bundled as a submodule in the clone) | n/a | n/a |
-| Curiosity clone | [florian6973/meds-algo-curiosity](https://github.com/florian6973/meds-algo-curiosity) | HEAD `b587ad8` (0.1.9); we checked `60c25ed` | Yes, meds-algorithm 0.4.0a10 | Yes: `ScalableNNConfig`, cosine schedule, `configs/scaling/base.yaml` |
+| Curiosity clone | [florian6973/meds-algo-curiosity](https://github.com/florian6973/meds-algo-curiosity) | `b587ad8` (0.1.9) | Yes, meds-algorithm 0.4.0a10 | Yes: `ScalableNNConfig`, cosine schedule, `configs/scaling/base.yaml` |
 
-New in Curiosity since our check (`60c25ed..b587ad8`): FLOP-budget pretraining for scale-ladder, non-embedding
-parameter counts, low-memory preprocessing, resume after a killed run, an optional SGLang backend, and
-`train_windows`. Our clone check should be re-run on 0.1.9 before the ablations use it.
+Our detailed Curiosity check was on `60c25ed`. On 0.1.9 we have run tokenization, budget training, generation and
+scoring on the demo.
 
 ## Framework and tools
 
@@ -42,7 +41,7 @@ parameter counts, low-memory preprocessing, resume after a killed run, an option
 | --- | --- | --- |
 | Algorithm contract (meds-algorithm) | [McDermottHealthAI/meds-algorithm](https://github.com/McDermottHealthAI/meds-algorithm), [docs](https://meds-algorithm.readthedocs.io/en/latest/) | Public. ETHOS on 0.4.0a7, Curiosity on 0.4.0a10 |
 | Scaling studies (FLOP budgets) | [meds-algorithm scaling docs](https://meds-algorithm.readthedocs.io/en/latest/scaling/) | Public docs |
-| Ladder planner | [mmcdermott/scale-ladder](https://github.com/mmcdermott/scale-ladder) | Private: need access |
+| Ladder planner | [mmcdermott/scale-ladder](https://github.com/mmcdermott/scale-ladder) | Not needed for these ablations |
 | Algorithm template | [McDermottHealthAI/MEDS_algorithm_template](https://github.com/McDermottHealthAI/MEDS_algorithm_template) | Have it (`e5673e7`) |
 | Benchmark harness | [Medical-Event-Data-Standard/MEDS-DEV](https://github.com/Medical-Event-Data-Standard/MEDS-DEV) | Have it (`ec074667`) |
 | Batching and statics for MEDS-EIC-AR | [mmcdermott/meds-torch-data](https://github.com/mmcdermott/meds-torch-data) ~0.9.0 | `static_inclusion_mode` OMIT / INCLUDE / PREPEND |
@@ -59,12 +58,9 @@ parameter counts, low-memory preprocessing, resume after a killed run, an option
 
 ## Tasks and evaluation
 
-- Demo smoke task required by the template: `mortality/in_icu/first_24h`. Optional demo tasks: the
-  `abnormal_lab/.../first_24h` family.
-- MEDS-DEV MIMIC-IV task families include mortality (in hospital, in ICU, post discharge), readmission,
-  length of stay, ICU transfer and abnormal labs.
-- Full-data comparisons must use the same reviewed task bundle for every model. We need its path, its task
-  list, and the ACES criteria for zero-shot use.
+One task per MEDS-DEV family as a first approximation (Florent), listed in
+[`protocol.yaml`](../ablations/protocol.yaml). `ablations/answerable.py` checks, on the real tokenization, that each
+model's vocabulary can generate the events a task looks for.
 
 ## Florent's MIMIC-IV spec
 
@@ -88,25 +84,15 @@ It omits ETHOS's SOFA token, which ETHOS reads from a precomputed MIMIC file.
 
 ## What each ablation needs
 
-| Ablation | MEDS-EIC-AR | ETHOS clone | Curiosity clone | Code to write |
-| --- | --- | --- | --- | --- |
-| Demographics and age | `datamodule.config.static_inclusion_mode: OMIT` to `PREPEND`. No age token yet (Matthew mentioned an age PR) | Drop the statics from the window start (spec `static_attributes`, age tokens) | Drop the start-of-timeline statics | Age token for MEDS-EIC-AR; per-window vs per-timeline statics |
-| Context length | `max_seq_len: 512`; history at prediction time = `frac_seq_len_as_context: 0.25` (128 tokens) | Context 2,048 | Context 8,192, then 16,384 | Configs only, if each model accepts 512 / 1,024 / 2,048 |
-| Vocabulary | Code kept if seen in at least 1,000 patients | `mimic_iv.yaml` vs `generic.yaml` | Every code; rare codes become [UNK] | ETHOS-style filtering for MEDS-EIC-AR; the code-dropping experiments |
-| Numeric values | Fused: one token per code and decile | Factorized: code token + Q1-Q10 | Factorized: code token + 30 z-score buckets | Factorized values for MEDS-EIC-AR; fused values for ETHOS and Curiosity |
-| Time tokens | 23 fine gap bins | 19 coarser bins + 6-month tokens | 13 ranges + 6-month tokens | Swap the bins in each tokenizer |
+| Ablation | MEDS-EIC-AR | ETHOS | Curiosity |
+| --- | --- | --- | --- |
+| Demographics and age | Ready: added at the start of each window. Needs code: age token | Ready: none, age only | Ready: none. Needs code: repeated in each window |
+| Context length | Ready: 512, 1,024, 2,048 | Ready | Ready |
+| Vocabulary | Ready: more codes (100 instead of 1,000 patients) | Ready: generic spec | Ready: ICD codes split into parts |
+| Numeric values | Needs code: factorized values in the decoder | Ready: fused | Ready: fused |
+| Time tokens | Ready: ETHOS's and Curiosity's bins | Ready: MEDS-EIC-AR's and Curiosity's | Ready: MEDS-EIC-AR's and ETHOS's |
 
 ## Asks
 
-- **Matthew or his lab:**
-  - who we work with;
-  - access to `scale-ladder` and `meds-model-meds-eic-ar-zs`;
-  - the task bundle;
-  - the budget range;
-  - cluster runs.
-- **Florent:** whether the ETHOS clone will move to meds-algorithm 0.4.0a10 and the scaling interface, as
-  Curiosity did; where PR #7 stands.
-- **Us, once we have access:**
-  - set up the separate ablation repo;
-  - add the scaling interface where it is missing;
-  - run the three baselines at a tiny budget on the demo, after approval for the demo gate.
+- **Florent and Matthew:** the MIMIC-IV-MEDS version, the task list, the budgets and sizes, and the FLOP formula.
+- **Matthew or his lab:** who runs the full-scale jobs, and the go-ahead for them.

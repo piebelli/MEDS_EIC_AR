@@ -1,0 +1,39 @@
+# Every arm changes one design choice of one model and leaves the rest at that model's own setting.
+# config: fields of the clone's own config. patch: a runtime override in clone_driver.py (the clone's files are
+# never edited). retokenize: the arm needs its own preprocess_data run. todo: not possible without new code in
+# the clone, with the reason.
+meicar:
+  baseline: {retokenize: true}
+  context_1024: {ablation: context, config: {context: 1024}}
+  context_2048: {ablation: context, config: {context: 2048}}
+  statics_prefix: {ablation: demographics, patch: {statics: prefix}}
+  time_ethos: {ablation: time, patch: {time_bins: ethos}, retokenize: true}
+  time_curiosity: {ablation: time, patch: {time_bins: curiosity}, retokenize: true}
+  vocab_more_codes: {ablation: vocabulary, config: {min_subjects_per_code: 100}, retokenize: true}
+  numeric_factorized:
+    ablation: numeric
+    todo: generation decodes a value from the fused code, so a shared decile token needs a decoder change
+  age_token: {ablation: demographics, todo: MEDS-EIC-AR has no age token (Matthew mentioned a PR)}
+ethos:
+  baseline: {retokenize: true}
+  context_1024: {ablation: context, config: {context: 1024}}
+  context_2048: {ablation: context, config: {context: 2048}}
+  statics_none: {ablation: demographics, patch: {statics: none}, retokenize: true}
+  statics_age_only: {ablation: demographics, patch: {statics: age}, retokenize: true}
+  numeric_fused: {ablation: numeric, patch: {numeric: fused}, retokenize: true}
+  time_meicar: {ablation: time, patch: {time_bins: meicar}, retokenize: true}
+  time_curiosity: {ablation: time, patch: {time_bins: curiosity}, retokenize: true}
+  vocab_generic: {ablation: vocabulary, config: {tokenization_file: "package:generic"}, retokenize: true}
+curiosity:
+  baseline: {retokenize: true}
+  context_1024: {ablation: context, config: {context: 1024}}
+  context_2048: {ablation: context, config: {context: 2048}}
+  statics_none: {ablation: demographics, patch: {statics: none}, retokenize: true}
+  numeric_fused: {ablation: numeric, patch: {numeric: fused}, retokenize: true}
+  time_meicar: {ablation: time, patch: {time_bins: meicar}, retokenize: true}
+  time_ethos: {ablation: time, patch: {time_bins: ethos}, retokenize: true}
+  vocab_split_icd: {ablation: vocabulary, config: {hierarchy_file: MIMIC-IV.yaml}, retokenize: true}
+  no_downsampling: {ablation: consistency, config: {downsample_hours: null}, retokenize: true}
+  statics_per_window:
+    ablation: demographics
+    todo: packed windows cross patients, so a per-window prefix needs a change to packing and to generation

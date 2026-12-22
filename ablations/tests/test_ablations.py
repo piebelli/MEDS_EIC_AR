@@ -1,0 +1,194 @@
+"""Checks of the ablation package on synthetic patients (no patient data, CPU, seconds).
+
+Run with an environment that has torch, transformers and polars: ``python -m pytest ablations/tests -c /dev/null``.
+"""
+
+import json
+import subprocess
+import sys
+from dataclasses import replace
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+import torch
+import yaml
+
+HERE = Path(__file__).parents[1]
+sys.path.insert(0, str(HERE))
+
+import common_run as run  # noqa: E402
+import plan  # noqa: E402
+from common_tokens import CODE, TIME, Choices, encode, fit, rank_labs, read_split  # noqa: E402
+from flops import BLOCK, flops_per_token  # noqa: E402
+
+VARIANTS = {**run.ARMS, "bpe_factorized": {"vocabulary": "bpe", "numeric": "factorized"}}
+
+
+@pytest.fixture(scope="module")
+def meds(tmp_path_factory):
+    root, rng = tmp_path_factory.mktemp("meds"), np.random.default_rng(0)
+    for split, n in (("train", 12), ("tuning", 3)):
+        rows = []
+        for s in range(n):
+            subject, now = (0 if split == "train" else 100) + s, datetime(2020, 1, 1)
+            rows += [
+                (subject, None, "GENDER//F", None),
+                (subject, datetime(1950 + s, 1, 1), "MEDS_BIRTH", None),
+                (subject, now, "RACE//WHITE", None),
+            ]
+            for _ in range(60):
+                now += timedelta(seconds=float(np.exp(rng.uniform(0, 17))))
+                rows += [(subject, now, f"LAB//{k}", float(rng.normal())) for k in range(2)]
+                rows += [
+                    (subject, now, "DIAGNOSIS//ICD//10//E1165", None),
+                    (subject, now, "INFUSION_START//1", 1.0),
+                ]
+        frame = pl.DataFrame(
+            rows,
+            orient="row",
+            schema={
+                "subject_id": pl.Int64,
+                "time": pl.Datetime("us"),
+                "code": pl.String,
+                "numeric_value": pl.Float32,
+            },
+        )
+        (root / "data" / split).mkdir(parents=True)
+        frame.write_parquet(root / "data" / split / "0.parquet")
+    return root
+
+
+@pytest.fixture(scope="module")
+def rows(meds):
+    return {s: read_split(meds, s) for s in ("train", "tuning")}
+
+
+def streams(rows, choices):
+    vocabulary = fit(rows["train"], choices)
+    return vocabulary, encode(rows["tuning"], vocabulary, choices, rank_labs(rows["train"]))
+
+
+@pytest.mark.parametrize("arm", VARIANTS)
+def test_every_row_is_written_once(rows, arm):
+    choices = replace(Choices(), **VARIANTS[arm])
+    _, stream = streams(rows, choices)
+    covered = int(stream.n_rows.sum())
+    n = len(rows["tuning"].code)
+    if choices.vocabulary == "filtered":
+        assert covered == n - 3 * 60  # the infusions
+    elif choices.downsample_hours:
+        assert covered < n
+    else:
+        assert covered == n
+
+
+def test_fused_and_factorized_carry_the_same_information(rows):
+    (fv, fused), (sv, split) = (streams(rows, Choices(numeric=k)) for k in ("fused", "factorized"))
+    back = []
+    for token, kind in zip(fused.token, fused.kind, strict=True):
+        parent = fv.parent[token]
+        back.append(fv.names[parent])
+        if kind == CODE and parent != token:
+            back.append(fv.names[token].rsplit("//", 1)[1])
+    assert back == [sv.names[t] for t in split.token]
+
+
+@pytest.mark.parametrize("numeric", ["fused", "factorized"])
+def test_merges_expand_back(rows, numeric):
+    plain, merged = Choices(numeric=numeric), Choices(numeric=numeric, vocabulary="bpe", merges=5)
+    (pv, a), (mv, b) = streams(rows, plain), streams(rows, merged)
+    first = len(mv.names) - len(mv.merges)
+
+    def expand(t):
+        return [t] if t < first else [x for part in mv.merges[t - first] for x in expand(part)]
+
+    assert len(mv.merges) == 5 and len(b.token) < len(a.token)
+    assert [mv.names[x] for t in b.token for x in expand(t)] == [pv.names[t] for t in a.token]
+
+
+def test_gap_tokens_follow_the_models_bins(rows):
+    for name in ("meicar", "ethos", "curiosity"):
+        vocabulary, stream = streams(rows, Choices(time=name))
+        n = int((stream.kind == TIME).sum())
+        assert n == 3 * 60 if name == "meicar" else n > 0
+        assert all(vocabulary.names[t].startswith("GAP//") for t in stream.token[stream.kind == TIME])
+
+
+@pytest.mark.parametrize("arm", ["base", "demographics_window", "numeric_factorized", "context_1024"])
+def test_scoring_covers_each_token_once_and_splits_exactly(rows, arm):
+    choices = replace(Choices(), context=64, **{k: v for k, v in VARIANTS[arm].items() if k != "context"})
+    vocabulary, stream = streams(rows, choices)
+    torch.manual_seed(0)
+    model = run.build(choices, len(vocabulary.names), 64, 1)
+    total, code = run.token_bits(model, run.Windows(stream, rows["tuning"], vocabulary, choices, 0), 8)
+    assert int(np.isnan(total).sum()) == 3  # each patient's [BOS]
+    known = ~np.isnan(total)
+    assert (code[known] <= total[known] + 1e-3).all()
+    single = (
+        known
+        & (vocabulary.parent[stream.token] == stream.token)
+        & (np.bincount(vocabulary.parent, minlength=len(vocabulary.names))[stream.token] == 1)
+    )
+    assert np.allclose(code[single], total[single], atol=1e-3)
+
+
+def test_scores_never_use_the_future(rows):
+    choices = Choices(context=64)
+    vocabulary, stream = streams(rows, choices)
+    torch.manual_seed(0)
+    model = run.build(choices, len(vocabulary.names), 64, 1)
+    before, _ = run.token_bits(model, run.Windows(stream, rows["tuning"], vocabulary, choices, 0), 8)
+    changed = replace(stream, token=stream.token.copy())
+    end = np.flatnonzero(np.diff(stream.subject))[0]  # last token of the first patient
+    changed.token[end] = 5
+    after, _ = run.token_bits(model, run.Windows(changed, rows["tuning"], vocabulary, choices, 0), 8)
+    same = np.arange(len(before)) != end
+    assert np.allclose(before[same], after[same], atol=1e-4, equal_nan=True)
+
+
+@pytest.mark.parametrize("backbone", ["llama", "qwen2", "gpt2"])
+def test_flops_count_the_real_models_weights(backbone):
+    h, layers, vocab, context = 128, 2, 500, 64
+    model = run.build(Choices(backbone=backbone, context=context), vocab, h, layers)
+    weights = sum(
+        p.numel()
+        for n, p in model.named_parameters()
+        if p.dim() == 2 and "emb" not in n and "wte" not in n and "wpe" not in n and "lm_head" not in n
+    )
+    assert weights == layers * BLOCK[run.FLOP_MODEL[backbone]] * h**2
+    expected = 3 * (2 * (weights + vocab * h) + 4 * layers * context * h)
+    assert flops_per_token(run.FLOP_MODEL[backbone], h, layers, context, vocab) == expected
+
+
+def test_plan_spends_the_budget_for_every_ready_arm():
+    arms, protocol = plan.load("arms.yaml"), plan.load("protocol.yaml")
+    for model, _, arm in plan.runs(arms, list(plan.MODELS), None):
+        for budget, hidden in protocol["budgets"].items():
+            config, facts = plan.training_config(
+                model, arm, protocol, budget=float(budget), hidden=hidden, vocab=12000, lr=1e-3
+            )
+            assert abs(facts["spent"] - 1) < 0.02
+            assert facts["prompt_tokens"] == 0.75 * facts["context"]
+            if model == "curiosity":
+                assert config["context_length"] - config["max_new_tokens"] == facts["prompt_tokens"]
+                assert config["max_new_tokens"] * config["max_attempts"] == 4096
+
+
+def test_each_arm_changes_one_thing_and_unknown_overrides_fail():
+    for model, arms in plan.load("arms.yaml").items():
+        for name, arm in arms.items():
+            assert name == "baseline" or "todo" in arm or len({**arm.get("config", {}), **arm.get("patch", {})}) == 1, (
+                model,
+                name,
+            )
+    result = subprocess.run(
+        [sys.executable, str(HERE / "clone_driver.py"), "meicar", json.dumps({"numeric": "factorized"}), "x"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode and "no override" in result.stderr
+    assert yaml.safe_load((HERE / "protocol.yaml").read_text())["checkpoint"] == "final"

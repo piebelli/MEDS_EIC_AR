@@ -1,0 +1,4 @@
+# Where each clone is checked out (each with its own .venv from `uv sync`). Edit for your machine.
+meicar: /home/user/meds-algo-eic-ar-dual          # florian6973/meds-algo-eic-ar-dual @ b9bbdd4
+ethos: /home/user/mcdermotthealthai/meds-algorithm-ethos   # McDermottHealthAI/meds-algorithm-ethos @ 981cd1d
+curiosity: /home/user/refs/meds-algo-curiosity    # florian6973/meds-algo-curiosity @ b587ad8 (0.1.9)
