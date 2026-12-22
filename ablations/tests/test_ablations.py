@@ -192,3 +192,28 @@ def test_each_arm_changes_one_thing_and_unknown_overrides_fail():
     )
     assert result.returncode and "no override" in result.stderr
     assert yaml.safe_load((HERE / "protocol.yaml").read_text())["checkpoint"] == "final"
+
+
+def test_shuffled_packing_uses_the_same_windows_in_another_order(rows):
+    choices = Choices(context=64)
+    vocabulary = fit(rows["train"], choices)
+    stream = encode(rows["train"], vocabulary, choices, rank_labs(rows["train"]))
+    windows = run.Windows(stream, rows["train"], vocabulary, replace(choices, windows="packed_shuffled"), 0)
+    seen = windows.batch(len(stream.token) // 64).numpy().ravel()
+    lost = np.bincount(stream.token, minlength=len(vocabulary.names)) - np.bincount(
+        seen, minlength=len(vocabulary.names)
+    )
+    assert (lost >= 0).all() and lost.sum() == len(stream.token) % 64
+
+
+def test_restricting_the_vocabulary_only_moves_probability_to_allowed_tokens(rows):
+    choices = Choices(context=64)
+    vocabulary, stream = streams(rows, choices)
+    torch.manual_seed(0)
+    model = run.build(choices, len(vocabulary.names), 64, 1)
+    allowed = np.isin(vocabulary.names, fit(rows["train"], Choices(vocabulary="filtered")).names)
+    windows = run.Windows(stream, rows["tuning"], vocabulary, choices, 0)
+    (full, _), (limited, _) = run.token_bits(model, windows, 8), run.token_bits(model, windows, 8, allowed)
+    known, inside = ~np.isnan(full), allowed[stream.token]
+    assert (limited[known & inside] <= full[known & inside] + 1e-3).all()
+    assert np.isinf(limited[known & ~inside]).all() and (known & ~inside).any()

@@ -44,7 +44,7 @@ class Choices:
     vocabulary: str = "full"  # full | filtered (ETHOS's drops) | split (ICD 3/2/2) | bpe
     numeric: str = "fused"  # fused (code+decile in one token) | factorized (code token, shared decile token)
     time: str = "meicar"  # meicar (23 bins) | ethos (19) | curiosity (14)
-    windows: str = "patient"  # patient | stream | packed
+    windows: str = "patient"  # patient | stream | packed | packed_shuffled
     downsample_hours: float | None = None  # keep the latest value per code and window (Curiosity: 6)
     backbone: str = "llama"  # llama | gpt2 | qwen2
     merges: int = 300  # vocabulary == bpe

@@ -49,6 +49,7 @@ ARMS = {
     "time_curiosity": {"time": "curiosity"},
     "windows_stream": {"windows": "stream"},
     "windows_packed": {"windows": "packed"},
+    "windows_packed_shuffled": {"windows": "packed_shuffled"},
     "backbone_gpt2": {"backbone": "gpt2"},
     "backbone_qwen2": {"backbone": "qwen2"},
     "downsample_6h": {"downsample_hours": 6.0},
@@ -130,8 +131,18 @@ class Windows:
         start = self.rng.integers(len(self.stream.token) - self.body)
         return np.r_[self.prefix(start), self.stream.token[start : start + self.body]]
 
+    def _packed_shuffled(self) -> np.ndarray:
+        """The same windows as ``_packed``, in random order, so a step does not hold one patient's neighbours."""
+        if not len(self.pending):
+            order = self.rng.permutation(len(self.starts))
+            tokens = np.concatenate([np.arange(self.starts[i], self.ends[i]) for i in order])
+            windows = tokens[: len(tokens) // self.body * self.body].reshape(-1, self.body)
+            self.pending = windows[self.rng.permutation(len(windows))].ravel()
+        take, self.pending = self.pending[: self.body], self.pending[self.body :]
+        return np.r_[self.prefix(take[0]), self.stream.token[take]]
+
     def _packed(self) -> np.ndarray:
-        """Consecutive windows of the shuffled, concatenated patients (Curiosity)."""
+        """Consecutive windows of the shuffled, concatenated patients (Curiosity, which does not shuffle windows)."""
         while len(self.pending) < self.body:
             order = self.rng.permutation(len(self.starts))
             self.pending = np.concatenate([self.pending, *(np.arange(self.starts[i], self.ends[i]) for i in order)])
@@ -141,17 +152,25 @@ class Windows:
     def batch(self, n: int) -> torch.Tensor:
         out = np.zeros((n, self.choices.context), np.int64)
         for k in range(n):
-            window = {"patient": self._patient, "stream": self._stream, "packed": self._packed}[self.choices.windows]()
+            window = {
+                "patient": self._patient,
+                "stream": self._stream,
+                "packed": self._packed,
+                "packed_shuffled": self._packed_shuffled,
+            }[self.choices.windows]()
             out[k, : len(window)] = window
         return torch.from_numpy(out)
 
 
 @torch.no_grad()
-def token_bits(model, windows: Windows, batch_size: int) -> tuple[np.ndarray, np.ndarray]:
+def token_bits(
+    model, windows: Windows, batch_size: int, allowed: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
     """Bits of every token of the stream given at least half a context of its past, and the part that is its code.
 
     With fused values, P(code) is the sum over the code's value tokens, so a fused token splits exactly into code bits
-    and value bits, as the two tokens of the factorized form do.
+    and value bits, as the two tokens of the factorized form do. ``allowed``: probabilities renormalized over these
+    tokens only, to compare with a model whose vocabulary has no others.
     """
     s, body = windows.stream, windows.body
     total, code = np.full(len(s.token), np.nan), np.full(len(s.token), np.nan)
@@ -175,7 +194,10 @@ def token_bits(model, windows: Windows, batch_size: int) -> tuple[np.ndarray, np
             window = np.r_[windows.prefix(start), s.token[start:stop]]
             ids[k, : len(window)] = window
             shift.append(len(window) - (stop - start))
-        logp = torch.log_softmax(model(input_ids=torch.from_numpy(ids)).logits.float(), -1)
+        logits = model(input_ids=torch.from_numpy(ids)).logits.float()
+        if allowed is not None:
+            logits[..., torch.from_numpy(~allowed)] = -torch.inf
+        logp = torch.log_softmax(logits, -1)
         for k, (start, first, stop) in enumerate(chunk):
             here = logp[k, first - start + shift[k] - 1 : stop - start + shift[k] - 1]
             target = torch.from_numpy(s.token[first:stop])
@@ -306,6 +328,15 @@ def main() -> None:
             )
             evaluation = Windows(streams["tuning"], rows["tuning"], vocabulary, choices, seed)
             total, code = token_bits(model, evaluation, max(1, 8192 // choices.context))
+            restricted = {}
+            if arm == "base":  # the base when it only has to choose among the filtered vocabulary's tokens
+                allowed = np.isin(vocabulary.names, fit(rows["train"], replace(choices, vocabulary="filtered")).names)
+                t, c = token_bits(model, evaluation, max(1, 8192 // choices.context), allowed)
+                restricted = {
+                    f"{k}_among_filtered": v
+                    for k, v in score(streams["tuning"], t, c, {"shared": shared}, subjects).items()
+                    if k.endswith("_shared")
+                }
             record = {
                 "arm": arm,
                 "seed": seed,
@@ -319,6 +350,7 @@ def main() -> None:
                 "train_tokens": len(streams["train"].token),
                 "choices": asdict(choices),
                 "seconds": round(time.monotonic() - started, 1),
+                **restricted,
                 **score(
                     streams["tuning"],
                     total,
