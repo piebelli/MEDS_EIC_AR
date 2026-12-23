@@ -59,7 +59,7 @@ def main() -> None:
         _Vocabulary.load(a.out / "data" / "curiosity" / "baseline" / "vocabulary.json") if "curiosity" in sets else None
     )
     protocol = yaml.safe_load((HERE / "protocol.yaml").read_text())
-    picks = [*protocol["tasks"].values(), *protocol["without_ethos"].values()]
+    picks = list(protocol["tasks"].values())
     names = sorted(str(p.relative_to(a.tasks).with_suffix("")) for p in a.tasks.rglob("*.yaml")) if a.all else picks
     cache: dict = {}
 
@@ -91,7 +91,8 @@ def main() -> None:
     summary: dict[str, Counter] = {}
     for name in names:
         try:
-            task = TaskExtractorConfig.load(a.tasks / f"{name}.yaml", a.predicates)
+            ours = HERE / "tasks" / f"{name}.yaml"  # reworded for ETHOS
+            task = TaskExtractorConfig.load(ours if ours.exists() else a.tasks / f"{name}.yaml", a.predicates)
             # Same choice as Curiosity's: the future windows of a future-only task, else the label window.
             wide = normalize(task) if is_future_only(task) else task
             windows = wide.windows.values() if wide is not task else [task.windows[task.label_window]]

@@ -34,18 +34,18 @@ generation:
   prompt_fraction: 0.75
   temperature: 1.0
 
-# One MEDS-DEV task per family, as a first approximation, each scorable by all three unmodified clones. Check them with
-# `answerable.py` on the full data's tokenization. ETHOS's scoring accepts only tasks whose windows all follow from the
-# prediction time, which rules out every length_of_stay and icu_transfer task and in-ICU mortality after 24 h; the
-# other two models can also run the tasks under `without_ethos`. postoperative_complication needs procedure events,
-# which ETHOS's MIMIC-IV spec drops. TO CONFIRM with Matthew.
+# MIMIC-IV-MEDS version for every model: the one the MEDS-DEV tasks are written for. ETHOS's own MIMIC-IV spec does not
+# work on it yet (it needs an update in the clone); its generic spec does.
+data_version: 0.4.0
+
+# One MEDS-DEV task per family, as a first approximation. Three are read from `tasks/`: the same patients and labels as
+# MEDS-DEV's, worded so that ETHOS can score them (`check_tasks.py` proves it). postoperative_complication is left out:
+# it matched no events on the demo. Check the picks with `answerable.py` on the full data's tokenization.
 tasks:
-  mortality: mortality/in_icu/first_24h_gap_2h
+  mortality: mortality/in_icu/first_24h
   readmission: readmission/hospital/30d
+  length_of_stay: length_of_stay/icu/shorter_than_3d_after_24h
+  icu_transfer: icu_transfer/in_hospital/first_24h
   abnormal_lab: abnormal_lab/blood_chemistry/elevated_creatinine/first_24h
   new_diagnosis: new_diagnosis/after_discharge/essential_hypertension_1y
   disease_progression: disease_progression/heart_failure_to_acute_kidney_failure_1y
-without_ethos:
-  mortality: mortality/in_icu/first_24h
-  length_of_stay: length_of_stay/icu/shorter_than_3d_after_24h
-  icu_transfer: icu_transfer/in_hospital/first_24h

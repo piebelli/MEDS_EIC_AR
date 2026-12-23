@@ -281,7 +281,9 @@ def main() -> None:
                     out / "configs" / f"{run}.yaml",
                     full_config(model, arm, clones, a.smoke, protocol, **settings),
                 )
-                extra = {"rolling_context": facts["prompt_tokens"]} if model == "meicar" else {}
+                # Curiosity has a setting for the length of the history; the other two need an override.
+                knob = {"meicar": "rolling_context", "ethos": "prompt_tokens"}.get(model)
+                extra = {knob: facts["prompt_tokens"]} if knob else {}
                 model_dir = out / "models" / run
                 if a.action == "train":
                     lines.append(

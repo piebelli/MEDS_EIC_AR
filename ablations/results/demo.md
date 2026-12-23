@@ -9,8 +9,9 @@ All 25 ready arms run from start to end: tokenize, train to their budget (1e11 F
 score `mortality/in_icu/first_24h_gap_2h`. For the time, numeric and demographic arms that change the tokens, undoing
 the override gives back the unmodified model's tokens exactly, so each changes only its own choice.
 
-History at the start of generation is 384 tokens for MEDS-EIC-AR and Curiosity. ETHOS always fills its window: 506
-tokens of history and 6 of demographics. This is not consistent yet, and ETHOS has no setting for it.
+The runs above used MIMIC-IV-MEDS 0.1.2. On 0.4.0, the version chosen since, MEDS-EIC-AR, Curiosity and ETHOS with its
+generic spec also run from start to end, on a length-of-stay and an ICU-transfer task, all with at most 384 tokens of
+history. ETHOS's own MIMIC-IV spec fails on 0.4.0.
 
 ## How much history the same number of tokens covers
 
@@ -39,6 +40,8 @@ Bits per clinical event on the common ground, same model, seeds at one learning 
 At 1e12 the seeds differ by more than any design choice could. This supports Florent's point that 1e12 is too small.
 
 ## One choice at a time
+
+This is a separate small model, not the three clones. Data: 0.1.2.
 
 One small model (width 64, 4 layers, about 1e13 FLOPs, 4,096 tokens per step). The base has fused values,
 MEDS-EIC-AR's time bins, every code, no demographics, 512 tokens and one random window per patient. The table shows

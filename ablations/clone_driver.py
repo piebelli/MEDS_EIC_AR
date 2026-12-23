@@ -49,6 +49,18 @@ def patch_ethos(patch: dict) -> None:
         _tokenizer.INTERVAL_LOWER_US.update({k: v["microseconds"] for k, v in spec.items()})
         _tokenizer.NON_EVENT_TOKENS = frozenset(spec) | {"TIMELINE_END"}
 
+    if "prompt_tokens" in patch:
+        from ethos_meds import _generation
+
+        build = _generation.PromptBuilder.__init__
+
+        def shorter_prompt(self, split_dir, n_positions):
+            """History plus demographics at the start of generation; the window still fills up to ``n_positions``."""
+            build(self, split_dir, n_positions)
+            self.window = min(self.window, patch["prompt_tokens"] - self.dataset.context_size)
+
+        _generation.PromptBuilder.__init__ = shorter_prompt
+
     if patch.get("statics") in ("none", "age"):
         keep = {_tokenizer.BIRTH} if patch["statics"] == "age" else set()
         prefixes, codes = _tokenizer.Tokenizer.static_prefixes_of, _tokenizer.Tokenizer.static_codes_of
@@ -254,7 +266,7 @@ def _meicar_time_bins(wrapper, name: str) -> None:
 
 
 SUPPORTED = {
-    "ethos": {"time_bins", "statics", "numeric"},
+    "ethos": {"time_bins", "statics", "numeric", "prompt_tokens"},
     "curiosity": {"time_bins", "statics", "numeric"},
     "meicar": {"time_bins", "statics", "evaluations", "rolling_context"},
 }

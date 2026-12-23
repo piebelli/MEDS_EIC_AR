@@ -22,6 +22,7 @@ There are two parts:
 | `run_commands.sh` | Runs a command file, N at a time, one log each |
 | `clone_driver.py` | Starts a clone with one override: time bins, demographics or numeric tokens |
 | `answerable.py` | Which MEDS-DEV tasks each model's vocabulary can answer |
+| `tasks/`, `check_tasks.py` | Three MEDS-DEV tasks worded so that ETHOS can score them, and the proof that labels are the same |
 | `measure_tokens.py` | How much patient history N tokens cover in each model |
 | `common_tokens.py`, `common_run.py`, `summarize.py` | The common-ground tokenizer, training and paired comparison |
 
@@ -34,8 +35,10 @@ There are two parts:
   is spent, so the plan turns it off.
 - **Tuning and seeds.** Three learning rates with seed 0, then the best one with two more seeds: 5 runs per arm and
   budget.
-- **Generation.** 20 trajectories, up to 4,096 tokens, 384 tokens of history. ETHOS has no setting for
-  this and always fills its window (506 tokens of history plus 6 of demographics).
+- **Data and tasks.** MIMIC-IV-MEDS 0.4.0 and one task for each of seven MEDS-DEV families. ETHOS's own MIMIC-IV spec
+  does not work on 0.4.0 yet; until it is updated, only its generic spec (`vocab_generic`) runs.
+- **Generation.** 20 trajectories, up to 4,096 tokens, 384 tokens of history and demographics for all three models.
+  ETHOS has no setting for this, so `clone_driver.py` limits it.
 
 `protocol.yaml` marks what still has to be confirmed.
 

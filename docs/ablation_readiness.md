@@ -1,6 +1,6 @@
 # Ablation readiness: what we have and what we still need
 
-Updated 2026-12-22. Scope: the five ablations in the shared design-choice doc (demographics and age, context length,
+Updated 2026-12-23. Scope: the five ablations in the shared design-choice doc (demographics and age, context length,
 vocabulary, numeric values, time tokens), run on MEDS-EIC-AR, ETHOS and Curiosity. Budgets follow Florent's comment:
 start at 1e14 to 1e15 FLOPs, since 1e12 to 1e13 is too small.
 
@@ -8,20 +8,25 @@ start at 1e14 to 1e15 FLOPs, since 1e12 to 1e13 is too small.
 
 We have the code of all three models on the algorithm template, the MIMIC-IV demo, and a plan that runs all three
 from one protocol: [`ablations/`](../ablations/README.md). 25 arms are ready and three need new code. scale-ladder is
-not needed. Before the full-scale runs, these are open:
+not needed.
 
-1. **Which MIMIC-IV-MEDS version.** The ETHOS clone's MIMIC-IV spec works on 0.1.2 and fails on 0.4.0. The MEDS-DEV
-   tasks use 0.4.0 codes: on 0.1.2, diagnosis codes are `ICD//10//` where the tasks look for `ICD//10CM//`, so almost
-   no new-diagnosis task finds its events (1 of 108 on the demo, against 72 on 0.4.0).
-2. **Which tasks.** ETHOS's scoring accepts only tasks whose windows all follow from the prediction time. That rules
-   out every length-of-stay and ICU-transfer task and in-ICU mortality after 24 h. `protocol.yaml` has one task for
-   each of the five families all three can score.
-3. **Budgets and model sizes**, to confirm with Matthew: 1e14 and 2.5e14 (width 64), 1e15 (width 128), optionally
-   4e15 (width 192).
-4. **One FLOP formula.** meds-algorithm counts attention twice as high as our earlier comparison. The plan uses
+Decided:
+
+- **Data:** MIMIC-IV-MEDS 0.4.0, the version the MEDS-DEV tasks are written for.
+- **Budgets:** 1e14 and 2.5e14 (width 64) and 1e15 (width 128), then others such as 4e15 (width 192).
+- **Tasks (proposed):** one for each of seven MEDS-DEV families. ETHOS's scoring refused the length-of-stay, ICU-transfer
+  and in-ICU mortality tasks as they are written. Worded from the prediction time, it accepts them, with identical
+  labels on the demo.
+- **History (proposed):** 384 of 512 tokens for all three models, 20 trajectories.
+
+Still open before the full-scale runs:
+
+1. **ETHOS's MIMIC-IV spec on 0.4.0.** It fails there: blood pressure rows, ICD codes and medications changed, race became
+   a code, and ICU charts have their own names. ETHOS's baseline and all its arms but the generic vocabulary wait for
+   this. Its generic spec works.
+2. **One FLOP formula.** meds-algorithm counts attention twice as high as our earlier comparison. The plan uses
    meds-algorithm's for all three.
-5. **Final weights for MEDS-EIC-AR.** Its early stopping has to be off in a budget run. The plan does this.
-6. **Cluster access and a person to run it.** Full MIMIC-IV lives on the lab's cluster.
+3. **Cluster access and a person to run it.** Full MIMIC-IV lives on the lab's cluster.
 
 ## Models
 
@@ -94,5 +99,6 @@ It omits ETHOS's SOFA token, which ETHOS reads from a precomputed MIMIC file.
 
 ## Asks
 
-- **Florent and Matthew:** the MIMIC-IV-MEDS version, the task list, the budgets and sizes, and the FLOP formula.
+- **Florent:** an update of the ETHOS MIMIC-IV spec for 0.4.0, including what to do with ICU charts.
+- **Florent and Matthew:** the task list, the 384-token history, and the FLOP formula.
 - **Matthew or his lab:** who runs the full-scale jobs, and the go-ahead for them.
