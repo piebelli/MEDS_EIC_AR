@@ -13,7 +13,7 @@ meicar:
   numeric_factorized:
     ablation: numeric
     todo: generation decodes a value from the fused code, so a shared decile token needs a decoder change
-  age_token: {ablation: demographics, todo: MEDS-EIC-AR has no age token (Matthew mentioned a PR)}
+  age_token: {ablation: demographics, patch: {age_token: quantized}, retokenize: true}
 ethos:
   baseline: {retokenize: true}
   context_1024: {ablation: context, config: {context: 1024}}
@@ -34,6 +34,4 @@ curiosity:
   time_ethos: {ablation: time, patch: {time_bins: ethos}, retokenize: true}
   vocab_split_icd: {ablation: vocabulary, config: {hierarchy_file: MIMIC-IV.yaml}, retokenize: true}
   no_downsampling: {ablation: consistency, config: {downsample_hours: null}, retokenize: true}
-  statics_per_window:
-    ablation: demographics
-    todo: packed windows cross patients, so a per-window prefix needs a change to packing and to generation
+  statics_per_window: {ablation: demographics, patch: {statics: window}}

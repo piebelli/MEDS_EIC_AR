@@ -5,13 +5,18 @@ decide between designs.
 
 ## The three clones
 
-All 25 ready arms run from start to end: tokenize, train to their budget (1e11 FLOPs, a plumbing test), generate and
+The first 25 arms run from start to end: tokenize, train to their budget (1e11 FLOPs, a plumbing test), generate and
 score `mortality/in_icu/first_24h_gap_2h`. For the time, numeric and demographic arms that change the tokens, undoing
 the override gives back the unmodified model's tokens exactly, so each changes only its own choice.
 
 The runs above used MIMIC-IV-MEDS 0.1.2. On 0.4.0, the version chosen since, MEDS-EIC-AR, Curiosity and ETHOS with its
 generic spec also run from start to end, on a length-of-stay and an ICU-transfer task, all with at most 384 tokens of
 history. ETHOS's own MIMIC-IV spec fails on 0.4.0.
+
+Two arms were added later and ran on 0.4.0 only, on the ICU-transfer task: MEDS-EIC-AR's age token and Curiosity's
+demographics in every window. In Curiosity, all 2,769 training windows open with the patient's demographics (1 of
+2,748 before, 0.8% more windows), with the age and year of that window. In both models, every input during generation
+opens with them too, also after the window has moved past the start of the history.
 
 ## How much history the same number of tokens covers
 

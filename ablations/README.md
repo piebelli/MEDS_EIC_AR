@@ -16,11 +16,13 @@ There are two parts:
 | File | What it does |
 | --- | --- |
 | `protocol.yaml` | Budgets, model sizes, seeds, tuning, generation, tasks. The same for every model |
-| `arms.yaml` | The arms of each clone, including three that need new code first (`todo`) |
+| `arms.yaml` | The arms of each clone, including one that needs new code first (`todo`) |
 | `clones.yaml` | Where each clone is checked out, and its commit |
 | `plan.py` | Writes the configs and the commands: `list`, `preprocess`, `train`, `evaluate` |
 | `run_commands.sh` | Runs a command file, N at a time, one log each |
 | `clone_driver.py` | Starts a clone with one override: time bins, demographics or numeric tokens |
+| `prefixes.py` | Demographics in front of every window: MEDS-EIC-AR while it generates, Curiosity in training and generation |
+| `collect.py` | One table of task scores (AUROC) for all models and arms, on the rows they share, with intervals over patients |
 | `answerable.py` | Which MEDS-DEV tasks each model's vocabulary can answer |
 | `tasks/`, `check_tasks.py` | Three MEDS-DEV tasks worded so that ETHOS can score them, and the proof that labels are the same |
 | `measure_tokens.py` | How much patient history N tokens cover in each model |
@@ -39,6 +41,11 @@ There are two parts:
   does not work on 0.4.0 yet; until it is updated, only its generic spec (`vocab_generic`) runs.
 - **Generation.** 20 trajectories, up to 4,096 tokens, 384 tokens of history and demographics for all three models.
   ETHOS has no setting for this, so `clone_driver.py` limits it.
+
+- **Demographics.** An arm that puts them in front of each training window also keeps them there while it generates.
+  They replace the oldest tokens, so windows and prompts keep their length. MEDS-EIC-AR's age token is the one on
+  meds-torch-data's `feature/age-features` branch (ten bins, age at the start of the window). That branch is not
+  released, so the arm has its own environment (`clones.yaml`).
 
 `protocol.yaml` marks what still has to be confirmed.
 
@@ -59,6 +66,10 @@ $PY plan.py train --out RUNS
 ```bash
 $PY plan.py evaluate --out RUNS --meds MEDS_DIR --labels LABELS --task TASK.yaml --predicates PREDICATES.yaml
 ./run_commands.sh RUNS/evaluate.sh 1
+```
+
+```bash
+$PY collect.py --out RUNS --labels LABELS_ROOT --csv scores.csv
 ```
 
 `--smoke` uses a tiny CPU budget, `--arm` and `--budget` select runs, `--seed` and `--learning-rate` do the second

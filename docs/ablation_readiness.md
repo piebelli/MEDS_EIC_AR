@@ -7,7 +7,7 @@ start at 1e14 to 1e15 FLOPs, since 1e12 to 1e13 is too small.
 ## Summary
 
 We have the code of all three models on the algorithm template, the MIMIC-IV demo, and a plan that runs all three
-from one protocol: [`ablations/`](../ablations/README.md). 25 arms are ready and three need new code. scale-ladder is
+from one protocol: [`ablations/`](../ablations/README.md). 27 arms are ready and one needs new code. scale-ladder is
 not needed.
 
 Decided:
@@ -49,7 +49,7 @@ scoring on the demo.
 | Ladder planner | [mmcdermott/scale-ladder](https://github.com/mmcdermott/scale-ladder) | Not needed for these ablations |
 | Algorithm template | [McDermottHealthAI/MEDS_algorithm_template](https://github.com/McDermottHealthAI/MEDS_algorithm_template) | Have it (`e5673e7`) |
 | Benchmark harness | [Medical-Event-Data-Standard/MEDS-DEV](https://github.com/Medical-Event-Data-Standard/MEDS-DEV) | Have it (`ec074667`) |
-| Batching and statics for MEDS-EIC-AR | [mmcdermott/meds-torch-data](https://github.com/mmcdermott/meds-torch-data) ~0.9.0 | `static_inclusion_mode` OMIT / INCLUDE / PREPEND |
+| Batching and statics for MEDS-EIC-AR | [mmcdermott/meds-torch-data](https://github.com/mmcdermott/meds-torch-data) ~0.9.0 | `static_inclusion_mode` OMIT / INCLUDE / PREPEND. Age token on the unreleased branch `feature/age-features` (`4d9515e`) |
 | Zero-shot task queries for MEDS-EIC-AR | [McDermottHealthAI/aces-to-meds-eic-ar](https://github.com/McDermottHealthAI/aces-to-meds-eic-ar) | Have it (`05997ce`) |
 | Random tasks | [florian6973/meds-random-task-sampler](https://github.com/florian6973/meds-random-task-sampler), [florian6973/meds-task-selection](https://github.com/florian6973/meds-task-selection) | Public |
 
@@ -91,7 +91,7 @@ It omits ETHOS's SOFA token, which ETHOS reads from a precomputed MIMIC file.
 
 | Ablation | MEDS-EIC-AR | ETHOS | Curiosity |
 | --- | --- | --- | --- |
-| Demographics and age | Ready: added at the start of each window. Needs code: age token | Ready: none, age only | Ready: none. Needs code: repeated in each window |
+| Demographics and age | Ready: added at the start of each window; age token | Ready: none, age only | Ready: none; repeated in each window |
 | Context length | Ready: 512, 1,024, 2,048 | Ready | Ready |
 | Vocabulary | Ready: more codes (100 instead of 1,000 patients) | Ready: generic spec | Ready: ICD codes split into parts |
 | Numeric values | Needs code: factorized values in the decoder | Ready: fused | Ready: fused |
@@ -101,4 +101,5 @@ It omits ETHOS's SOFA token, which ETHOS reads from a precomputed MIMIC file.
 
 - **Florent:** an update of the ETHOS MIMIC-IV spec for 0.4.0, including what to do with ICU charts.
 - **Florent and Matthew:** the task list, the 384-token history, and the FLOP formula.
+- **Matthew:** is `feature/age-features` in meds-torch-data the age token to use, and will it be released?
 - **Matthew or his lab:** who runs the full-scale jobs, and the go-ahead for them.

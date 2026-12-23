@@ -19,8 +19,10 @@ import yaml
 HERE = Path(__file__).parents[1]
 sys.path.insert(0, str(HERE))
 
+import collect  # noqa: E402
 import common_run as run  # noqa: E402
 import plan  # noqa: E402
+import prefixes  # noqa: E402
 from common_tokens import CODE, TIME, Choices, encode, fit, rank_labs, read_split  # noqa: E402
 from flops import BLOCK, flops_per_token  # noqa: E402
 
@@ -217,3 +219,53 @@ def test_restricting_the_vocabulary_only_moves_probability_to_allowed_tokens(row
     known, inside = ~np.isnan(full), allowed[stream.token]
     assert (limited[known & inside] <= full[known & inside] + 1e-3).all()
     assert np.isinf(limited[known & ~inside]).all() and (known & ~inside).any()
+
+
+def test_curiosity_windows_all_open_with_a_header_and_lose_no_token():
+    headers, sizes, length = np.array([3, 3, 2]), np.array([25, 4, 12]), 10
+    offsets = np.concatenate([[0], np.cumsum(sizes)])
+    covered = np.zeros(offsets[-1], int)
+    for record, inside in prefixes.window_starts(offsets, headers, length):
+        assert inside == 0 or inside >= headers[record]  # never starts inside a header
+        at = offsets[record] + inside
+        covered[at : at + length - (headers[record] if inside else 0)] += 1
+    assert (covered >= 1).all()
+    assert covered.max() <= 2  # only a header that a window end cut is read twice
+
+
+def test_the_header_gets_the_age_and_year_of_its_window():
+    kinds = (frozenset({10, 11}), frozenset({20, 21}))
+    assert prefixes.dated([1, 5, 10, 20], 11, 21, kinds).tolist() == [1, 5, 11, 21]
+    assert prefixes.dated([1, 5, 20], 11, -1, kinds).tolist() == [1, 5, 20]
+
+
+def test_a_slid_window_gets_its_prefix_back_and_keeps_its_length():
+    window = torch.arange(1, 13).reshape(2, 6)
+    out = prefixes.repin(window, start=4, prefix=[[90, 91], [92, 93]], first=[0, 4])
+    assert out[0].tolist() == [90, 91, 3, 4, 5, 6]
+    assert out[1].tolist() == window[1].tolist()  # still opens with its own prefix
+    assert window[0, 0] == 1
+
+
+def test_auroc_counts_ties_half_and_matches_all_pairs():
+    rng = np.random.default_rng(0)
+    score, label, weight = rng.integers(0, 6, 60) / 5, rng.random(60) < 0.4, rng.integers(0, 3, 60).astype(float)
+    pairs = [
+        (weight[i] * weight[j], (score[i] > score[j]) + 0.5 * (score[i] == score[j]))
+        for i in np.flatnonzero(label)
+        for j in np.flatnonzero(~label)
+    ]
+    expected = sum(w * s for w, s in pairs) / sum(w for w, _ in pairs)
+    assert collect.auroc(score, label, weight) == pytest.approx(expected)
+
+
+def test_models_are_scored_on_the_rows_they_share():
+    times = [datetime(2020, 1, 1) + timedelta(days=i) for i in range(8)]
+    keys = pl.DataFrame({"subject_id": list(range(8)), "prediction_time": times})
+    labels = keys.with_columns(pl.Series("boolean_value", [True, False] * 4))
+    right = keys.with_columns(pl.Series(collect.SCORE, [0.9, 0.1] * 4))
+    wrong = keys.with_columns(pl.Series(collect.SCORE, [0.1, 0.9] * 4)).head(6)
+    runs = {("ethos", "baseline", 1e14, 1e-3, 0): right, ("ethos", "context_1024", 1e14, 1e-3, 0): wrong}
+    base, arm = collect.score_task(runs, labels, resamples=50)
+    assert (base["rows"], base["left out"], base["auroc"], arm["auroc"], arm["vs_baseline"]) == (6, 2, 1.0, 0.0, -1.0)
+    assert np.isnan(base["vs_baseline"])

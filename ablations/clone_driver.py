@@ -19,6 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from prefixes import AGE_BINS, patch_curiosity_windows
 from timebins import BINS
 
 SIX_MONTHS = 180 * 86400
@@ -126,6 +127,9 @@ def patch_curiosity(patch: dict) -> None:
 
         t._Vocabulary.events = without_statics
 
+    if patch.get("statics") == "window":
+        patch_curiosity_windows()
+
     if patch.get("numeric") == "fused":
         _fuse_curiosity(t)
 
@@ -218,14 +222,37 @@ def patch_meicar(patch: dict) -> None:
             ]
         if patch.get("statics") == "prefix":
             extra.append("datamodule.config.static_inclusion_mode=PREPEND")
+        if "age_token" in patch:
+            extra += [
+                f"datamodule.config.age_token_mode={patch['age_token'].upper()}",
+                f"datamodule.config.n_age_bins={AGE_BINS}",
+            ]
         if entry_point == "generate_trajectories" and "rolling_context" in patch:
             extra.append(f"rolling_generation.rolling_context_size={patch['rolling_context']}")
         run(entry_point, [*overrides, *extra], seed)
 
     wrapper._run_upstream_hydra = run_with_overrides
+    if patch.get("statics") == "prefix" or "age_token" in patch:
+        _pin_while_generating(wrapper)
 
     if "time_bins" in patch:
         _meicar_time_bins(wrapper, patch["time_bins"])
+
+
+def _pin_while_generating(wrapper) -> None:
+    """The wrapper generates in its own process, ``python -c CODE``: load the override there first."""
+    original = wrapper.subprocess.run
+
+    def run(command, *args, **kwargs):
+        if len(command) > 2 and command[1] == "-c" and "generate_trajectories" in command[2]:
+            load = (
+                f"import sys; sys.path.insert(0, {str(Path(__file__).parent)!r}); "
+                "import prefixes; prefixes.pin_meicar_prefix(); "
+            )
+            command = [*command[:2], load + command[2], *command[3:]]
+        return original(command, *args, **kwargs)
+
+    wrapper.subprocess.run = run
 
 
 def _meicar_time_bins(wrapper, name: str) -> None:
@@ -268,7 +295,7 @@ def _meicar_time_bins(wrapper, name: str) -> None:
 SUPPORTED = {
     "ethos": {"time_bins", "statics", "numeric", "prompt_tokens"},
     "curiosity": {"time_bins", "statics", "numeric"},
-    "meicar": {"time_bins", "statics", "evaluations", "rolling_context"},
+    "meicar": {"time_bins", "statics", "age_token", "evaluations", "rolling_context"},
 }
 
 
@@ -279,9 +306,11 @@ def main() -> None:
         raise SystemExit(f"{model} has no override for {sorted(unknown)}")
     if patch.get("statics") not in {
         None,
-        *{"ethos": ("none", "age"), "curiosity": ("none",), "meicar": ("prefix",)}[model],
+        *{"ethos": ("none", "age"), "curiosity": ("none", "window"), "meicar": ("prefix",)}[model],
     }:
         raise SystemExit(f"{model} does not support statics={patch['statics']}")
+    if patch.get("age_token") not in {None, "quantized"}:
+        raise SystemExit(f"{model} does not support age_token={patch['age_token']}")
     os.environ["ABLATION_PATCH"] = json.dumps(patch, sort_keys=True)
     {"ethos": patch_ethos, "curiosity": patch_curiosity, "meicar": patch_meicar}[model](patch)
     if model == "ethos":

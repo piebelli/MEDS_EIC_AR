@@ -2,3 +2,9 @@
 meicar: /home/user/meds-algo-eic-ar-dual          # florian6973/meds-algo-eic-ar-dual @ b9bbdd4
 ethos: /home/user/mcdermotthealthai/meds-algorithm-ethos   # McDermottHealthAI/meds-algorithm-ethos @ 981cd1d
 curiosity: /home/user/refs/meds-algo-curiosity    # florian6973/meds-algo-curiosity @ b587ad8 (0.1.9)
+# The age_token arm needs meds-torch-data's unreleased feature/age-features branch, so it runs the MEDS-EIC-AR
+# clone from a second environment:
+#   cd <meicar clone>; export UV_PROJECT_ENVIRONMENT=<this path>; uv sync --frozen -p 3.12
+#   uv pip install -p $UV_PROJECT_ENVIRONMENT/bin/python --no-deps \
+#     "meds-torch-data @ git+https://github.com/mmcdermott/meds-torch-data.git@4d9515e"
+meicar_age_environment: /home/user/envs/meicar-age

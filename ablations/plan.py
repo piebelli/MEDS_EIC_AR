@@ -178,8 +178,9 @@ def training_config(
 
 def command(model: str, clones: dict, patch: dict, step: str, **arguments) -> str:
     """One clone step through ``clone_driver.py``."""
+    environment = clones["meicar_age_environment"] if "age_token" in patch else Path(clones[model]) / ".venv"
     words = [
-        str(Path(clones[model]) / ".venv/bin/python"),
+        str(Path(environment) / "bin/python"),
         str(HERE / "clone_driver.py"),
         model,
         json.dumps(patch, sort_keys=True),
