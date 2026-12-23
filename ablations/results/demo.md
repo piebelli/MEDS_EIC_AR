@@ -13,8 +13,8 @@ The runs above used MIMIC-IV-MEDS 0.1.2. On 0.4.0, the version chosen since, MED
 generic spec also run from start to end, on a length-of-stay and an ICU-transfer task, all with at most 384 tokens of
 history. ETHOS's own MIMIC-IV spec fails on 0.4.0.
 
-Two arms were added later and ran on 0.4.0 only, on the ICU-transfer task: MEDS-EIC-AR's age token and Curiosity's
-demographics in every window. In Curiosity, all 2,769 training windows open with the patient's demographics (1 of
+Three arms were added later and ran on 0.4.0 only, on the ICU-transfer task: MEDS-EIC-AR's age token, alone and
+with the static demographics, and Curiosity's demographics in every window. In Curiosity, all 2,769 training windows open with the patient's demographics (1 of
 2,748 before, 0.8% more windows), with the age and year of that window. In both models, every input during generation
 opens with them too, also after the window has moved past the start of the history.
 

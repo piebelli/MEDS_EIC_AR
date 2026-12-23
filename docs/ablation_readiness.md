@@ -7,7 +7,7 @@ start at 1e14 to 1e15 FLOPs, since 1e12 to 1e13 is too small.
 ## Summary
 
 We have the code of all three models on the algorithm template, the MIMIC-IV demo, and a plan that runs all three
-from one protocol: [`ablations/`](../ablations/README.md). 27 arms are ready and one needs new code. scale-ladder is
+from one protocol: [`ablations/`](../ablations/README.md). 28 arms are ready and one needs new code. scale-ladder is
 not needed.
 
 Decided:
@@ -91,7 +91,7 @@ It omits ETHOS's SOFA token, which ETHOS reads from a precomputed MIMIC file.
 
 | Ablation | MEDS-EIC-AR | ETHOS | Curiosity |
 | --- | --- | --- | --- |
-| Demographics and age | Ready: added at the start of each window; age token | Ready: none, age only | Ready: none; repeated in each window |
+| Demographics and age | Ready: added at the start of each window; age token; both together | Ready: none, age only | Ready: none; repeated in each window |
 | Context length | Ready: 512, 1,024, 2,048 | Ready | Ready |
 | Vocabulary | Ready: more codes (100 instead of 1,000 patients) | Ready: generic spec | Ready: ICD codes split into parts |
 | Numeric values | Needs code: factorized values in the decoder | Ready: fused | Ready: fused |

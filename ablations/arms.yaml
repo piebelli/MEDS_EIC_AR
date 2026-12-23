@@ -14,6 +14,8 @@ meicar:
     ablation: numeric
     todo: generation decodes a value from the fused code, so a shared decile token needs a decoder change
   age_token: {ablation: demographics, patch: {age_token: quantized}, retokenize: true}
+  # Both together, as ETHOS does: the only arm that changes two settings.
+  statics_and_age: {ablation: demographics, patch: {statics: prefix, age_token: quantized}, retokenize: true}
 ethos:
   baseline: {retokenize: true}
   context_1024: {ablation: context, config: {context: 1024}}

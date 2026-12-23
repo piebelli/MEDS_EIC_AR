@@ -182,7 +182,8 @@ def test_plan_spends_the_budget_for_every_ready_arm():
 def test_each_arm_changes_one_thing_and_unknown_overrides_fail():
     for model, arms in plan.load("arms.yaml").items():
         for name, arm in arms.items():
-            assert name == "baseline" or "todo" in arm or len({**arm.get("config", {}), **arm.get("patch", {})}) == 1, (
+            wanted = {"baseline": 0, "statics_and_age": 2}.get(name, 1)
+            assert "todo" in arm or len({**arm.get("config", {}), **arm.get("patch", {})}) == wanted, (
                 model,
                 name,
             )
