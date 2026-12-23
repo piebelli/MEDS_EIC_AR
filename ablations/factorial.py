@@ -35,6 +35,8 @@ FACTORS = {
 LEARNING_RATES = ["5e-3", "1e-2", "2e-2"]
 SEEDS = ["0", "1"]
 RESAMPLES = 10_000
+# Small steps, so that the demo budget still gives a few hundred of them (59 at the 32,768 of the full-scale protocol).
+TOKENS_PER_STEP = "4096"
 
 
 def cells() -> list[tuple[int, ...]]:
@@ -53,6 +55,7 @@ def write_commands(meds: Path, out: Path, budget: str) -> Path:
         words = [sys.executable, str(Path(__file__).parent / "common_run.py"), "--meds", str(meds)]
         words += ["--out", str(out / f"{cell_name(cell)}.jsonl"), "--arm", "base", "--set", *choices, "--sweep"]
         words += ["--budget", budget, "--lr", *LEARNING_RATES, "--seed", *SEEDS, "--also-score", "held_out"]
+        words += ["--tokens-per-step", TOKENS_PER_STEP]
         lines.append(shlex.join(words))
     path = out / "factorial.sh"
     path.write_text("\n".join(lines) + "\n")

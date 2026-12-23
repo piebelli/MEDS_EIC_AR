@@ -79,7 +79,7 @@ half of the tuning. MEDS-EIC-AR's tokenization needs about 4 GB of memory per pr
 ## Run the common ground
 
 ```bash
-$PY common_run.py --meds MEDS_DIR --out results.jsonl --arm base --budget 1e13 --lr 1e-3 3e-3 1e-2 --seed 0 1 2 --sweep
+$PY common_run.py --meds MEDS_DIR --out results.jsonl --arm base --budget 1e13 --lr 1e-3 3e-3 1e-2 --seed 0 1 2 --sweep --tokens-per-step 4096
 $PY summarize.py results.jsonl
 ```
 

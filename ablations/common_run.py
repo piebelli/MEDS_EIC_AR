@@ -322,10 +322,11 @@ def main() -> None:
             # A run that is already in the results file is not repeated, so an interrupted sweep can be restarted.
             for line in a.out.read_text().splitlines() if a.out.exists() else []:
                 r = json.loads(line)
-                if (r["arm"], r["choices"], r["budget"], r["lr"], r["seed"]) == (
+                if (r["arm"], r["choices"], r["budget"], r["steps"], r["lr"], r["seed"]) == (
                     arm,
                     asdict(choices),
                     a.budget,
+                    steps,
                     lr,
                     seed,
                 ):
