@@ -89,6 +89,28 @@ How to read it:
 - 6-hour downsampling is not in the table: it changes which events are predicted, so bits are not comparable. It needs
   a task score.
 
+## The five choices together
+
+`factorial.py`: the same small model at 1e13 with 16 of the 32 on/off combinations, picked so that every choice and every pair
+can be measured separately. Each combination was trained at four learning rates (2.5e-3 to 2e-2); the best one on the tuning
+patients got a second seed. The table is for the 10 held-out patients: the average change in bits per clinical event when a
+choice is switched on, over all combinations. Negative is better. Ranges are 95%, over patients and seeds.
+
+| Choice | Events | Events and time |
+| --- | --- | --- |
+| Demographics and age in every window | -0.01 [-0.02, +0.01] | -0.01 [-0.02, 0.00] |
+| Context 1,024 | +0.32 [+0.28, +0.38] | +0.33 [+0.29, +0.40] |
+| Codes that occur together merged (BPE) | +0.02 [+0.01, +0.03] | +0.02 [+0.01, +0.03] |
+| Factorized values | -0.07 [-0.08, -0.05] | -0.07 [-0.09, -0.06] |
+| ETHOS's time bins | +0.06 [+0.04, +0.07] | -0.01 [-0.03, 0.00] |
+
+- **The choices mostly do not change each other's effect.** Of the ten pairs, one is clear after correcting for looking at 15
+  effects: factorized values gain 0.05 with ETHOS's time bins and 0.09 with MEDS-EIC-AR's. The tuning patients show the
+  same pair, and two weaker ones that the held-out patients do not confirm.
+- **The learning rate has to be tuned for each version.** At a fixed 1e-2, BPE looks 0.22 bits worse on the tuning patients;
+  with tuned rates it is 0.02. BPE wants a lower rate (5e-3) and fails at 2e-2. The lowest rate was never the best one.
+- Three-way effects were not measured. They would be mixed into the pairs above.
+
 ## Larger budgets
 
 Same setup at 3e13 and 1e14 FLOPs, one seed each. Change in bits per clinical event against the base of that budget:
@@ -110,6 +132,6 @@ Same setup at 3e13 and 1e14 FLOPs, one seed each. Change in bits per clinical ev
 ## Limits
 
 80 training patients, no usable result at the planned 1e14 and above, one or two seeds, and bits per event instead of task
-performance. The learning rate was not tuned per choice. A lower rate (3e-3) was tried on the base and on GPT-2, both
+performance. Except in the factorial, the learning rate was not tuned per choice. A lower rate (3e-3) was tried on the base and on GPT-2, both
 longer contexts and BPE; it was worse for all but BPE, where it changed almost nothing. These results show what to look
 at in the full-scale runs, not which design to choose.
