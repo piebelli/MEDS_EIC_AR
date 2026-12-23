@@ -277,8 +277,8 @@ def test_models_are_scored_on_the_rows_they_share():
 def test_the_factorial_separates_every_choice_and_every_pair():
     chosen = factorial.cells()
     assert len(chosen) == 16 and (0,) * 5 in chosen
-    names, weights = zip(*factorial.contrasts().items(), strict=True)
-    gram = np.array(weights) @ np.array(weights).T
+    weights = np.array(list(factorial.contrasts().values()))
+    gram = weights @ weights.T
     assert np.allclose(gram, np.diag(np.diag(gram)))  # no effect leaks into another
     # Known truth: choice 0 costs 0.5, choice 2 gains 0.2, and together they cost 0.3 more.
     cells = np.array(chosen)

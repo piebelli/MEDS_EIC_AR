@@ -27,6 +27,7 @@ There are two parts:
 | `tasks/`, `check_tasks.py` | Three MEDS-DEV tasks worded so that ETHOS can score them, and the proof that labels are the same |
 | `measure_tokens.py` | How much patient history N tokens cover in each model |
 | `common_tokens.py`, `common_run.py`, `summarize.py` | The common-ground tokenizer, training and paired comparison |
+| `factorial.py` | The five choices together: 16 combinations, to see whether they change each other's effect |
 
 ## Protocol
 
@@ -84,5 +85,14 @@ $PY summarize.py results.jsonl
 
 The score is bits per clinical event on the tuning patients, on the rows every arm can express, split into the code
 and its value. Bits spent on time tokens are reported apart, because coarser bins are cheaper by construction.
+
+The factorial runs 16 of the 32 on/off combinations of the five choices, with the learning rate tuned for each on the
+tuning patients and the effects measured on the held-out patients. It can be stopped and restarted.
+
+```bash
+$PY factorial.py commands --meds MEDS_DIR --out DIR
+./run_commands.sh DIR/factorial.sh 4
+$PY factorial.py analyze --out DIR
+```
 
 Results on the demo: [`results/demo.md`](results/demo.md).
