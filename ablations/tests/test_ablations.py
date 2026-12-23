@@ -4,6 +4,7 @@ Run with an environment that has torch, transformers and polars: ``python -m pyt
 """
 
 import json
+import shutil
 import subprocess
 import sys
 from dataclasses import replace
@@ -21,6 +22,7 @@ sys.path.insert(0, str(HERE))
 
 import collect  # noqa: E402
 import common_run as run  # noqa: E402
+import factorial  # noqa: E402
 import plan  # noqa: E402
 import prefixes  # noqa: E402
 from common_tokens import CODE, TIME, Choices, encode, fit, rank_labs, read_split  # noqa: E402
@@ -270,3 +272,37 @@ def test_models_are_scored_on_the_rows_they_share():
     base, arm = collect.score_task(runs, labels, resamples=50)
     assert (base["rows"], base["left out"], base["auroc"], arm["auroc"], arm["vs_baseline"]) == (6, 2, 1.0, 0.0, -1.0)
     assert np.isnan(base["vs_baseline"])
+
+
+def test_the_factorial_separates_every_choice_and_every_pair():
+    chosen = factorial.cells()
+    assert len(chosen) == 16 and (0,) * 5 in chosen
+    names, weights = zip(*factorial.contrasts().items(), strict=True)
+    gram = np.array(weights) @ np.array(weights).T
+    assert np.allclose(gram, np.diag(np.diag(gram)))  # no effect leaks into another
+    # Known truth: choice 0 costs 0.5, choice 2 gains 0.2, and together they cost 0.3 more.
+    cells = np.array(chosen)
+    truth = 3 + 0.5 * cells[:, 0] - 0.2 * cells[:, 2] + 0.3 * cells[:, 0] * cells[:, 2]
+    rows = np.array([100, 50, 10])
+    bits = np.repeat((truth[:, None] * rows)[:, None], 2, axis=1)
+    found = {k: v["effect"] for k, v in factorial.effects(rows, bits).items()}
+    assert found["demographics x vocabulary"] == pytest.approx(0.3)
+    assert found["demographics"] == pytest.approx(0.65)  # averaged over the other choices: 0.5 + 0.3 / 2
+    assert found["vocabulary"] == pytest.approx(-0.05)
+    others = [v for k, v in found.items() if k not in {"demographics", "vocabulary", "demographics x vocabulary"}]
+    assert np.allclose(others, 0)
+
+
+def test_a_restarted_sweep_skips_finished_runs_and_scores_both_splits(meds, tmp_path):
+    out = tmp_path / "cell.jsonl"
+    shutil.copytree(meds / "data" / "tuning", meds / "data" / "held_out", dirs_exist_ok=True)
+    command = [sys.executable, str(HERE / "common_run.py"), "--meds", str(meds), "--out", str(out), "--arm", "base"]
+    command += ["--set", "context=64", "numeric=factorized", "--budget", "1e8", "--tokens-per-step", "128"]
+    command += ["--sweep", "--lr", "1e-3", "1e-2", "--seed", "0", "1", "--also-score", "held_out"]
+    subprocess.run(command, check=True, capture_output=True)
+    first = out.read_text()
+    records = [json.loads(line) for line in first.splitlines()]
+    assert len(records) == 3
+    assert all(r["held_out"]["bits_all"] == pytest.approx(r["bits_all"]) for r in records)  # same patients here
+    subprocess.run(command, check=True, capture_output=True)
+    assert out.read_text() == first

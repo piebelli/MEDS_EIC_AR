@@ -278,6 +278,11 @@ def main() -> None:
         action="store_true",
         help="the protocol: every rate at the first seed, the best one at the rest",
     )
+    parser.add_argument(
+        "--also-score",
+        choices=["held_out"],
+        help="score this split too, stored under its name; the learning rate is still chosen on tuning",
+    )
     parser.add_argument("--tokens-per-step", type=int, default=32768)
     parser.add_argument("--threads", type=int, default=1)
     a = parser.parse_args()
@@ -295,7 +300,7 @@ def main() -> None:
         )
         for k, v in (item.split("=", 1) for item in a.set)
     }
-    rows = {split: read_split(a.meds, split) for split in ("train", "tuning")}
+    rows = {split: read_split(a.meds, split) for split in ("train", "tuning", *filter(None, [a.also_score]))}
     top_labs = rank_labs(rows["train"])
     reference = fit(rows["train"], Choices())
     # Rows every arm but downsampling can express: known to the full vocabulary and kept by ETHOS's filter.
@@ -314,6 +319,17 @@ def main() -> None:
         steps = budget_steps(a.budget, model_name, a.hidden, a.layers, choices.context, vocab, a.tokens_per_step)
 
         def one(lr: float, seed: int) -> float:
+            # A run that is already in the results file is not repeated, so an interrupted sweep can be restarted.
+            for line in a.out.read_text().splitlines() if a.out.exists() else []:
+                r = json.loads(line)
+                if (r["arm"], r["choices"], r["budget"], r["lr"], r["seed"]) == (
+                    arm,
+                    asdict(choices),
+                    a.budget,
+                    lr,
+                    seed,
+                ):
+                    return sum(r["bits_all"]) / sum(r["rows_all"])
             torch.manual_seed(seed)
             started = time.monotonic()
             model = build(choices, vocab, a.hidden, a.layers)
@@ -329,7 +345,9 @@ def main() -> None:
             evaluation = Windows(streams["tuning"], rows["tuning"], vocabulary, choices, seed)
             total, code = token_bits(model, evaluation, max(1, 8192 // choices.context))
             restricted = {}
-            if arm == "base":  # the base when it only has to choose among the filtered vocabulary's tokens
+            if (
+                arm == "base" and not extra
+            ):  # the base when it only has to choose among the filtered vocabulary's tokens
                 allowed = np.isin(vocabulary.names, fit(rows["train"], replace(choices, vocabulary="filtered")).names)
                 t, c = token_bits(model, evaluation, max(1, 8192 // choices.context), allowed)
                 restricted = {
@@ -359,6 +377,11 @@ def main() -> None:
                     subjects,
                 ),
             }
+            if a.also_score:
+                other = streams[a.also_score]
+                there = Windows(other, rows[a.also_score], vocabulary, choices, seed)
+                total, code = token_bits(model, there, max(1, 8192 // choices.context))
+                record[a.also_score] = score(other, total, code, {}, np.unique(rows[a.also_score].subject))
             with a.out.open("a") as f:
                 f.write(json.dumps(record) + "\n")
             bits = {"all": sum(record["bits_all"]) / sum(record["rows_all"])}
