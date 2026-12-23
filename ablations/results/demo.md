@@ -89,7 +89,22 @@ How to read it:
 - 6-hour downsampling is not in the table: it changes which events are predicted, so bits are not comparable. It needs
   a task score.
 
-Limits: 80 training patients, a budget far below the planned 1e14, two seeds, and bits per event instead of task
+## Three times the compute
+
+Same setup at 3e13 FLOPs, one seed. Base: 3.72 bits per clinical event.
+
+| Choice | 1e13 | 3e13 |
+| --- | --- | --- |
+| Context 1,024 | +0.28 [+0.25, +0.33] | +0.08 [+0.04, +0.16] |
+| Context 2,048 | +0.65 [+0.60, +0.77] | +0.27 [+0.23, +0.36] |
+| Factorized values | -0.08 [-0.13, -0.02] | -0.09 [-0.15, -0.03] |
+
+Longer context catches up as the budget grows, so its result at 1e13 should not be carried over to 1e14 and above. Runs at
+1e14 pass over the 80 training patients about 20 times, so memorization may affect them.
+
+## Limits
+
+80 training patients, a budget below the planned 1e14, one or two seeds, and bits per event instead of task
 performance. The learning rate was not tuned per choice. A lower rate (3e-3) was tried on the base and on GPT-2, both
 longer contexts and BPE; it was worse for all but BPE, where it changed almost nothing. These results show what to look
 at in the full-scale runs, not which design to choose.
