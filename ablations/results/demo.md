@@ -89,22 +89,27 @@ How to read it:
 - 6-hour downsampling is not in the table: it changes which events are predicted, so bits are not comparable. It needs
   a task score.
 
-## Three times the compute
+## Larger budgets
 
-Same setup at 3e13 FLOPs, one seed. Base: 3.72 bits per clinical event.
+Same setup at 3e13 and 1e14 FLOPs, one seed each. Change in bits per clinical event against the base of that budget:
 
-| Choice | 1e13 | 3e13 |
-| --- | --- | --- |
-| Context 1,024 | +0.28 [+0.25, +0.33] | +0.08 [+0.04, +0.16] |
-| Context 2,048 | +0.65 [+0.60, +0.77] | +0.27 [+0.23, +0.36] |
-| Factorized values | -0.08 [-0.13, -0.02] | -0.09 [-0.15, -0.03] |
+| Choice | 1e13 | 3e13 | 1e14 (memorizing) |
+| --- | --- | --- | --- |
+| Base, bits per event | 3.89 | 3.72 | 4.19 |
+| Context 1,024 | +0.28 [+0.25, +0.33] | +0.08 [+0.04, +0.16] | -0.26 [-0.46, -0.17] |
+| Context 2,048 | +0.65 [+0.60, +0.77] | +0.27 [+0.23, +0.36] | -0.27 [-0.56, -0.12] |
+| Factorized values | -0.08 [-0.13, -0.02] | -0.09 [-0.15, -0.03] | -0.13 [-0.27, -0.04] |
 
-Longer context catches up as the budget grows, so its result at 1e13 should not be carried over to 1e14 and above. Runs at
-1e14 pass over the 80 training patients about 20 times, so memorization may affect them.
+- **At 1e14 the model memorizes the 80 training patients.** The base passes over them 20 times. Its training loss keeps
+  falling (1.33 to 0.81) while it predicts new patients worse (3.72 to 4.19 bits). Do not read the 1e14 column as a
+  result: longer context looks better there mostly because it makes fewer passes (15 and 10) and memorizes less.
+- **The same effect may already help longer context at 3e13** (3 passes at 2,048 tokens against 6 for the base). Whether
+  longer context pays off needs the full data.
+- Budgets above 3e13 cannot be tested on the demo.
 
 ## Limits
 
-80 training patients, a budget below the planned 1e14, one or two seeds, and bits per event instead of task
+80 training patients, no usable result at the planned 1e14 and above, one or two seeds, and bits per event instead of task
 performance. The learning rate was not tuned per choice. A lower rate (3e-3) was tried on the base and on GPT-2, both
 longer contexts and BPE; it was worse for all but BPE, where it changed almost nothing. These results show what to look
 at in the full-scale runs, not which design to choose.
