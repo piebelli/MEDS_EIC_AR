@@ -32,7 +32,7 @@ FACTORS = {
     "numeric": ("fused", "factorized"),
     "time": ("meicar", "ethos"),
 }
-LEARNING_RATES = ["5e-3", "1e-2", "2e-2"]
+LEARNING_RATES = ["2.5e-3", "5e-3", "1e-2", "2e-2"]
 SEEDS = ["0", "1"]
 RESAMPLES = 10_000
 # Small steps, so that the demo budget still gives a few hundred of them (59 at the 32,768 of the full-scale protocol).
